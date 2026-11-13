@@ -1,0 +1,11 @@
+.DS_Store
+.snakemake/
+.conda/
+envs/*.lock
+results/
+logs/
+resources/
+*.env
+.env*
+secrets*
+*.key

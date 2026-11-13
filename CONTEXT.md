@@ -1,0 +1,53 @@
+# Moira
+
+A local Snakemake pipeline that runs population-genomics analyses (structure, diversity, demographic history, selection) on Cameroon *Anopheles gambiae* samples from Ag1000G phase 2 AR1.
+
+## Language
+
+**Analysis category**:
+A thematic family of analyses that share inputs and a figure set: Structure, Diversity, Demography, Selection.
+_Avoid_: module, workflow, step
+
+**Analysis**:
+One named method within a category (e.g. PCA, ADMIXTURE, GONE2, XP-EHH), realised as one or more rules.
+_Avoid_: experiment, experimentation, notebook
+
+**Legacy analysis**:
+The existing exploratory folders under `SNP_analyses/1_Analyses/` (notebooks and scripts) that Moira replaces and validates against.
+_Avoid_: old scripts, preliminary
+
+**Canonical method**:
+The single legacy script or notebook version chosen as the reference logic for an analysis when several redundant versions exist.
+_Avoid_: latest version, final script
+
+**Population group**:
+A named set of samples derived from the user-supplied sample metadata table (e.g. by its population or location column), defined once in the dataset config and read by every rule.
+_Avoid_: site, cohort, sample list
+
+**Sample metadata table**:
+The user-supplied tab-separated table, in the format of `samples.meta.txt`, that lists every sample with its attributes (population, location, coordinates, sex...) and from which population groups are derived.
+_Avoid_: sample list, metadata file
+
+**Data stage**:
+A representation of the genotype data (filtered bcf or vcf.gz, zarr, plink, per-group subset) that Moira derives from the user-supplied raw VCF for the analyses that need it.
+_Avoid_: dataset, input format
+
+**Raw VCF**:
+The user-supplied genotype file from which Moira derives every data stage.
+_Avoid_: input data, 0_Data
+
+**Validation**:
+Comparing a Moira rule's output with the corresponding legacy result within a numeric tolerance; a divergence is a bug until explained.
+_Avoid_: test, sanity check
+
+**Figure rule**:
+A rule that draws the standalone figures of one analysis; figures are never composited across analyses.
+_Avoid_: artwork, composite figure
+
+**Manual stage**:
+A step that depends on an external web portal (DAVID, DIOPT, BioMart) and stays outside Snakemake; the pipeline only produces its input gene lists.
+_Avoid_: automated enrichment
+
+**Tool family**:
+A group of tools sharing one conda environment (Python popgen, R popgen, command-line binaries).
+_Avoid_: env, dependency set
