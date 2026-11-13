@@ -1,6 +1,6 @@
 # Moira
 
-A local Snakemake pipeline that runs population-genomics analyses (structure, diversity, demographic history, selection) on Cameroon *Anopheles gambiae* samples from Ag1000G phase 2 AR1.
+A local Snakemake pipeline that runs population-genomics analyses (structure, diversity, demographic history, selection) on any population dataset supplied as a VCF plus a sample metadata table.
 
 ## Language
 
@@ -24,6 +24,10 @@ _Avoid_: latest version, final script
 A named set of samples derived from the user-supplied sample metadata table (e.g. by its population or location column), defined once in the dataset config and read by every rule.
 _Avoid_: site, cohort, sample list
 
+**Contrast**:
+An ordered pair of population groups compared by an analysis, written A_vs_B; Moira runs all pairs of groups.
+_Avoid_: comparison, pair
+
 **Sample metadata table**:
 The user-supplied tab-separated table, in the format of `samples.meta.txt`, that lists every sample with its attributes (population, location, coordinates, sex...) and from which population groups are derived.
 _Avoid_: sample list, metadata file
@@ -31,6 +35,18 @@ _Avoid_: sample list, metadata file
 **Data stage**:
 A representation of the genotype data (filtered bcf or vcf.gz, zarr, plink, per-group subset) that Moira derives from the user-supplied raw VCF for the analyses that need it.
 _Avoid_: dataset, input format
+
+**Dataset config**:
+The user-supplied configuration of one dataset: raw VCF files, sample metadata table, genome and chromosome types, species parameters, enabled analyses and modules, filter profiles.
+_Avoid_: settings, parameters file
+
+**Optional module**:
+An analysis or step that is off unless the dataset config enables it and supplies its inputs (inversion karyotyping, selection annotation, gene-list export).
+_Avoid_: plugin, add-on
+
+**AI report**:
+An optional, clearly labelled draft text produced from aggregated results by a configured AI provider; never an input to other analyses.
+_Avoid_: AI analysis, auto-interpretation
 
 **Raw VCF**:
 The user-supplied genotype file from which Moira derives every data stage.
