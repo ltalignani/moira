@@ -7,9 +7,10 @@ allele is seen exactly twice among the subsampled individuals, with at least
 `coverage` (default 80%) of those individuals genotyped. Two individuals share
 a doubleton when both are heterozygous at it. The result of a pair of groups
 is the mean number of doubletons shared per pair of individuals (pairs within
-the group on the diagonal), with its standard error computed as in the legacy
-method (scipy.stats.sem over pairs). Pairs share individuals, so this SEM
-treats them as independent and understates the uncertainty.
+the group on the diagonal). Its standard error comes from a bootstrap over
+individuals (`n_bootstrap` replicates, default 1000): pairs share individuals,
+so the legacy SEM over pairs understated the uncertainty (register:
+doubleton-bootstrap-se).
 """
 from __future__ import annotations
 
@@ -25,7 +26,7 @@ import numpy as np
 from . import params
 from .seeds import derive_seed, global_seed
 
-DEFAULTS = {"profile": "doubletons", "coverage": 0.8}
+DEFAULTS = {"profile": "doubletons", "coverage": 0.8, "n_bootstrap": 1000}
 
 
 def settings(cfg: dict) -> dict:
@@ -37,7 +38,8 @@ def selected_chromosomes(cfg: dict) -> list[str]:
 
 
 def validate(cfg: dict) -> None:
-    params.raise_if(params.problems(cfg, "doubletons", settings(cfg), fractions={"coverage": (0, 1, True)}))
+    params.raise_if(params.problems(cfg, "doubletons", settings(cfg), positive=("n_bootstrap",),
+                                    fractions={"coverage": (0, 1, True)}))
 
 
 def subsample(cfg: dict, members: dict[str, list[str]]) -> list[tuple[str, str]]:
@@ -115,19 +117,38 @@ def compute(cfg: dict, zarr_path: Path, chrom: str, subsample_tsv: Path, out: Pa
     np.save(out, shared)
 
 
-def summarise(shared: np.ndarray, chosen: list[tuple[str, str]]) -> list[dict]:
+def _pair_mean(shared: np.ndarray, ia: np.ndarray, ib: np.ndarray | None) -> float:
+    """Mean shared count over pairs of distinct individuals: within one draw
+    (ib is None) or between two draws."""
+    if ib is None:
+        sub = shared[np.ix_(ia, ia)]
+        k, l = np.triu_indices(len(ia), 1)
+        distinct = ia[k] != ia[l]  # an individual drawn twice is not a pair
+        return float(sub[k[distinct], l[distinct]].mean()) if distinct.any() else math.nan
+    return float(shared[np.ix_(ia, ib)].mean())
+
+
+def summarise(shared: np.ndarray, chosen: list[tuple[str, str]], n_bootstrap: int, seed: int) -> list[dict]:
+    """Mean shared doubletons per pair of groups and its standard error from a
+    bootstrap over individuals (individuals resampled with replacement within
+    each group; one seed per pair of groups)."""
     groups = sorted({g for _c, g in chosen})
+    idx = {g: np.array([i for i, (_c, x) in enumerate(chosen) if x == g]) for g in groups}
     rows = []
     for a in groups:
-        ia = [i for i, (_c, g) in enumerate(chosen) if g == a]
         for b in groups:
-            ib = [i for i, (_c, g) in enumerate(chosen) if g == b]
-            vals = ([shared[i, j] for i, j in combinations(ia, 2)] if a == b
-                    else [shared[i, j] for i in ia for j in ib])
-            vals = np.asarray(vals, dtype=float)
-            sem = float(vals.std(ddof=1) / math.sqrt(len(vals))) if len(vals) > 1 else math.nan
-            rows.append({"group1": a, "group2": b, "mean_shared": float(vals.mean()) if len(vals) else math.nan,
-                         "sem": sem, "n_pairs": len(vals)})
+            within = a == b
+            mean = _pair_mean(shared, idx[a], None if within else idx[b])
+            rng = np.random.default_rng(derive_seed(seed, "doubletons-bootstrap", a, b))
+            reps = []
+            for _ in range(n_bootstrap):
+                ra = rng.choice(idx[a], size=len(idx[a]), replace=True)
+                rb = None if within else rng.choice(idx[b], size=len(idx[b]), replace=True)
+                reps.append(_pair_mean(shared, ra, rb))
+            reps = np.asarray([x for x in reps if not math.isnan(x)])
+            se = float(reps.std(ddof=1)) if len(reps) > 1 else math.nan
+            n_pairs = len(idx[a]) * (len(idx[a]) - 1) // 2 if within else len(idx[a]) * len(idx[b])
+            rows.append({"group1": a, "group2": b, "mean_shared": mean, "se": se, "n_pairs": n_pairs})
     return rows
 
 
@@ -135,15 +156,15 @@ def _fmt(x) -> str:
     return "" if isinstance(x, float) and math.isnan(x) else format(float(x), ".10g")
 
 
-def gather(parts: list[Path], subsample_tsv: Path, outdir: Path) -> None:
+def gather(cfg: dict, parts: list[Path], subsample_tsv: Path, outdir: Path) -> None:
     chosen = _read_subsample(subsample_tsv)
     total = sum(np.load(p) for p in parts)
-    rows = summarise(total, chosen)
+    rows = summarise(total, chosen, settings(cfg)["n_bootstrap"], global_seed(cfg))
     outdir.mkdir(parents=True, exist_ok=True)
     with open(outdir / "doubletons.tsv", "w") as fh:
-        fh.write("group1\tgroup2\tmean_shared\tsem\tn_pairs\n")
+        fh.write("group1\tgroup2\tmean_shared\tse\tn_pairs\n")
         for r in rows:
-            fh.write(f"{r['group1']}\t{r['group2']}\t{_fmt(r['mean_shared'])}\t{_fmt(r['sem'])}\t{r['n_pairs']}\n")
+            fh.write(f"{r['group1']}\t{r['group2']}\t{_fmt(r['mean_shared'])}\t{_fmt(r['se'])}\t{r['n_pairs']}\n")
 
 
 def plot(cfg: dict, outdir: Path, colors_tsv: Path, figdir: Path) -> None:
@@ -170,7 +191,7 @@ def plot(cfg: dict, outdir: Path, colors_tsv: Path, figdir: Path) -> None:
     set_title(ax, "Doubleton sharing", cfg)
     save_figure(fig, figdir, "doubletons_heatmap",
                 {"group1": [r["group1"] for r in rows], "group2": [r["group2"] for r in rows],
-                 "mean_shared": [r["mean_shared"] for r in rows], "sem": [r["sem"] for r in rows],
+                 "mean_shared": [r["mean_shared"] for r in rows], "se": [r["se"] for r in rows],
                  "n_pairs": [r["n_pairs"] for r in rows]}, cfg)
 
 
@@ -189,6 +210,7 @@ def main(argv=None) -> int:
     c.add_argument("--subsample", required=True, type=Path)
     c.add_argument("--out", required=True, type=Path)
     g = sub.add_parser("gather")
+    g.add_argument("--config-json", required=True)
     g.add_argument("--parts", nargs="+", required=True, type=Path)
     g.add_argument("--subsample", required=True, type=Path)
     g.add_argument("--outdir", required=True, type=Path)
@@ -203,7 +225,7 @@ def main(argv=None) -> int:
     elif a.cmd == "compute":
         compute(json.loads(a.config_json), a.zarr, a.chrom, a.subsample, a.out)
     elif a.cmd == "gather":
-        gather(a.parts, a.subsample, a.outdir)
+        gather(json.loads(a.config_json), a.parts, a.subsample, a.outdir)
     else:
         plot(json.loads(a.config_json), a.outdir, a.colors, a.figdir)
     return 0

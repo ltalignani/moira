@@ -109,6 +109,7 @@ def test_sharing_matches_an_independent_computation(dbl, synthetic):
     for r in rows:
         assert float(r["mean_shared"]) == pytest.approx(want[(r["group1"], r["group2"])], rel=1e-9), r
     assert sum(float(r["mean_shared"]) for r in rows) > 0
+    assert all(float(r["se"]) > 0 for r in rows if r["group1"] == r["group2"])
 
 
 def test_recent_ancestry_is_shared_more_within_groups(dbl):
@@ -157,3 +158,40 @@ def test_each_group_has_its_own_seed():
     with_c = {**members, "c": [f"c{i}" for i in range(10)], "0first": [f"z{i}" for i in range(10)]}
     pick = lambda m: {c for c, g in subsample({"seed": 3}, m) if g == "b"}  # noqa: E731
     assert pick(members) == pick(with_c)  # adding groups does not change another group's draw
+
+
+# ---- bootstrap over individuals --------------------------------------------------------------
+def fabricated(n_per=6, value=1, hub=None):
+    chosen = [(f"a{i}", "a") for i in range(n_per)] + [(f"b{i}", "b") for i in range(n_per)]
+    shared = np.full((2 * n_per, 2 * n_per), value, dtype=np.int64)
+    np.fill_diagonal(shared, 0)
+    if hub is not None:  # all sharing carried by one individual of group a
+        shared[:] = 0
+        shared[hub, :] = shared[:, hub] = 30
+        np.fill_diagonal(shared, 0)
+    return shared, chosen
+
+
+def test_identical_individuals_give_a_zero_bootstrap_error():
+    from moira.doubletons import summarise
+    shared, chosen = fabricated(value=4)
+    for r in summarise(shared, chosen, n_bootstrap=200, seed=1):
+        assert r["mean_shared"] == 4 and r["se"] == pytest.approx(0, abs=1e-12)
+
+
+def test_bootstrap_over_individuals_sees_what_pairs_hide():
+    from moira.doubletons import summarise
+    shared, chosen = fabricated(hub=0)
+    rows = {(r["group1"], r["group2"]): r for r in summarise(shared, chosen, n_bootstrap=500, seed=1)}
+    within = rows[("a", "a")]
+    pairs = np.array([shared[i, j] for i, j in combinations(range(6), 2)], dtype=float)
+    naive = pairs.std(ddof=1) / math.sqrt(len(pairs))  # pairs treated as independent
+    assert within["se"] > naive
+
+
+def test_bootstrap_is_reproducible_from_the_seed():
+    from moira.doubletons import summarise
+    shared, chosen = fabricated(hub=2)
+    a = summarise(shared, chosen, n_bootstrap=100, seed=7)
+    assert a == summarise(shared, chosen, n_bootstrap=100, seed=7)
+    assert a != summarise(shared, chosen, n_bootstrap=100, seed=8)

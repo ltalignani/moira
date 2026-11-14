@@ -8,6 +8,9 @@ why, and how the two are compared instead of numerically.
 ## doubleton-coverage
 **What:** coverage for doubleton sharing is "at least 80% of individuals genotyped" instead of the legacy allele-count comparison. **Why:** the legacy threshold compared units that cannot be compared (allele counts vs individuals). **Compare:** qualitatively (same ranking of group pairs).
 
+## doubleton-bootstrap-se
+**What:** the standard error of doubleton sharing comes from a bootstrap over individuals instead of the standard error of the mean over pairs of individuals. **Why:** pairs share individuals, so they are not independent and the legacy SEM understated the uncertainty. **Compare:** same means; Moira's standard errors are expected to be larger.
+
 ## weighted-froh
 **What:** FROH = total ROH length / callable length of the analysed regions. **Why:** the legacy value divided by a length that ignored the callable mask. **Compare:** per-sample correlation, expected offset.
 

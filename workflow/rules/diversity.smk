@@ -289,6 +289,7 @@ rule diversity_doubletons_gather:
     output:
         DBL_DIR / "doubletons.tsv",
     params:
+        cfg=cfg_json("params", "seed"),
         script=DBL_SCRIPT,
         outdir=DBL_DIR,
     log:
@@ -301,7 +302,8 @@ rule diversity_doubletons_gather:
     benchmark:
         RESULTS / "benchmarks" / "diversity_doubletons_gather.tsv"
     shell:
-        "python {params.script:q} gather --parts {input.parts:q} --subsample {input.subsample:q} "
+        "python {params.script:q} gather --config-json {params.cfg:q} --parts {input.parts:q} "
+        "--subsample {input.subsample:q} "
         "--outdir {params.outdir:q} 2> {log:q}"
 
 

@@ -42,6 +42,7 @@ analyses: []        # e.g. [pca, localpca, fst, gone2]
 #     region_set: null      # e.g. the inversion-free regions
 #   doubletons:           # groups subsampled to the smallest kept group (seed from `seed`)
 #     coverage: 0.8         # share of subsampled individuals genotyped at a doubleton
+#     n_bootstrap: 1000     # bootstrap over individuals for the standard error
 #     chromosomes: []
 #     region_set: null
 #   pi_theta_tajima:
