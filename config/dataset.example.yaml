@@ -34,4 +34,9 @@ analyses: []        # e.g. [pca, localpca, fst, gone2]
 #     retries: 5            # attempts after a failed run (memory grows per attempt)
 #     chromosomes: []       # default: all autosomes
 #     region_set: null      # name of a set in `regions` to restrict the SNPs
+#   pi_theta_tajima:
+#     window_bp: 20000      # callable bases per window (genomic bases if use_mask is false)
+#     use_mask: true        # false: no callable mask, chromosome length is the denominator
+#     chromosomes: []       # default: all autosomes
+#     region_set: null
 seed: 42
