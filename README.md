@@ -33,3 +33,6 @@ not on the PATH):
 ```
 pytest tests
 ```
+
+The local PCA tests need R with data.table and RSpectra, and network access
+once to install lostruct into `tests/.data/R` (untracked, reused afterwards).

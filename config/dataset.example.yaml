@@ -14,5 +14,14 @@ species:            # no defaults: set what the enabled analyses need
   mutation_rate: 2.8e-9
   recombination_rate: 1.0e-8
   generation_time: 0.1
-analyses: []        # e.g. [pca, fst, gone2]
+analyses: []        # e.g. [pca, localpca, fst, gone2]
+# params:           # per-analysis parameters; the values shown are the defaults
+#   localpca:       # lostruct is installed from GitHub on first use (needs network once)
+#     window_snps: 1000
+#     npc: 2                # components per window
+#     nmds: 10              # MDS axes
+#     corner_prop: 0.09     # share of windows closest to each MDS1-MDS2 corner (outliers)
+#     n_corners: 3
+#     chromosomes: []       # default: all autosomes
+#     r_library: /path/to/R # where lostruct is installed (default: <scratch>/R)
 seed: 42

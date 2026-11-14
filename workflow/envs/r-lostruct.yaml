@@ -1,0 +1,10 @@
+name: moira-r-lostruct
+channels: [conda-forge]
+dependencies:
+  # lostruct itself is installed from GitHub at a pinned commit by the
+  # structure_localpca_install rule (it is not packaged)
+  - r-base=4.5.3
+  - r-data.table=1.18.6.1
+  - r-rspectra=0.16_2
+  - curl
+  - gzip
