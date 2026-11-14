@@ -16,6 +16,8 @@ species:            # no defaults: set what the enabled analyses need
   generation_time: 0.1
 analyses: []        # e.g. [pca, localpca, fst, gone2]
 # params:           # per-analysis parameters; the values shown are the defaults
+#                   # every analysis accepts use_mask: false (no callable mask; for analyses
+#                   # reading a filter profile of the same name, the profile's mask is off)
 #   localpca:       # lostruct is installed from GitHub on first use (needs network once)
 #     window_snps: 1000
 #     npc: 2                # components per window

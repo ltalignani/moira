@@ -24,3 +24,9 @@ def test_admixture_and_localpca_defaults():
     assert profile({}, "admixture")["maf"] == 0.01
     assert profile({}, "admixture")["ld"] == {"window": 500, "step": 500, "r2": 0.1}
     assert profile({}, "localpca")["ld"] is None
+
+
+def test_per_analysis_mask_switch_turns_off_the_mask_of_its_profile():
+    assert profile({"params": {"fst": {"use_mask": False}}}, "fst")["mask"] is False
+    assert profile({"params": {"fst": {"use_mask": False}}}, "doubletons")["mask"] is True
+    assert profile({"params": {"fst": {"use_mask": True}}}, "fst")["mask"] is True

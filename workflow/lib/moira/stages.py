@@ -35,7 +35,9 @@ PROFILE_DEFAULTS = {
 
 
 def profile(cfg: dict, name: str) -> dict:
-    """Named filter profile: built-in defaults overridden by config `filters`."""
+    """Named filter profile: built-in defaults overridden by config `filters`.
+    `params.<name>.use_mask: false` (the per-analysis mask switch of the analysis
+    the profile is named after) turns the profile's mask off."""
     out = {**DEFAULT_PROFILE, **PROFILE_DEFAULTS.get(name, {})}
     user = (cfg.get("filters") or {}).get(name, {})
     for k, v in user.items():
@@ -43,6 +45,8 @@ def profile(cfg: dict, name: str) -> dict:
             out["ld"] = {**out["ld"], **v}
         else:
             out[k] = v
+    if ((cfg.get("params") or {}).get(name) or {}).get("use_mask") is False:
+        out["mask"] = False
     return out
 
 

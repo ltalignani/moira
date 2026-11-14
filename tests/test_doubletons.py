@@ -2,6 +2,7 @@
 against an independent computation from the raw VCF."""
 import csv
 import gzip
+import math
 from itertools import combinations
 from pathlib import Path
 
@@ -68,14 +69,15 @@ def independent_sharing(synthetic, cfg, chosen, coverage=0.8):
             if line.startswith("#"):
                 col = {s: i for i, s in enumerate(f[9:])}
                 continue
-            if f[4] in (".", "") or "," in f[4] or int(f[1]) not in ok[f[0]]:
+            snp = len(f[3]) == 1 and len(f[4]) == 1  # biallelic SNP
+            if not snp or f[6] not in ("PASS", ".") or int(f[1]) not in ok[f[0]]:
                 continue
             gts = [f[9 + col[c]].split(":")[0].replace("|", "/").split("/") for c in codes]
             called = [g for g in gts if "." not in g]
-            if len(called) < coverage * len(codes):
+            if len(called) < math.ceil(coverage * len(codes) - 1e-9):
                 continue
-            alt = sum(a == "1" for g in called for a in g)
-            ref = sum(a == "0" for g in called for a in g)
+            alt = sum(a == "1" for g in gts for a in g)
+            ref = sum(a == "0" for g in gts for a in g)
             if min(alt, ref) != 2:
                 continue
             het = [i for i, g in enumerate(gts) if "." not in g and sorted(g) == ["0", "1"]]
@@ -141,3 +143,17 @@ def test_small_groups_are_skipped_with_a_message(run_snakemake, synthetic, tmp_p
 def test_coverage_rule_is_registered(repo):
     from moira.validation import register_ids
     assert "doubleton-coverage" in register_ids(repo / "docs" / "divergences.md")
+
+
+def test_coverage_threshold_counts_whole_individuals():
+    from moira.doubletons import min_called
+    assert min_called(0.7, 10) == 7  # 0.7 * 10 is 7.000000000000001 in floating point
+    assert min_called(0.8, 9) == 8 and min_called(1.0, 9) == 9
+
+
+def test_each_group_has_its_own_seed():
+    from moira.doubletons import subsample
+    members = {"a": [f"a{i}" for i in range(5)], "b": [f"b{i}" for i in range(10)]}  # b draws 5 of 10
+    with_c = {**members, "c": [f"c{i}" for i in range(10)], "0first": [f"z{i}" for i in range(10)]}
+    pick = lambda m: {c for c, g in subsample({"seed": 3}, m) if g == "b"}  # noqa: E731
+    assert pick(members) == pick(with_c)  # adding groups does not change another group's draw

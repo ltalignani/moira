@@ -7,7 +7,9 @@ allele is seen exactly twice among the subsampled individuals, with at least
 `coverage` (default 80%) of those individuals genotyped. Two individuals share
 a doubleton when both are heterozygous at it. The result of a pair of groups
 is the mean number of doubletons shared per pair of individuals (pairs within
-the group on the diagonal), with its standard error.
+the group on the diagonal), with its standard error computed as in the legacy
+method (scipy.stats.sem over pairs). Pairs share individuals, so this SEM
+treats them as independent and understates the uncertainty.
 """
 from __future__ import annotations
 
@@ -39,11 +41,12 @@ def validate(cfg: dict) -> None:
 
 
 def subsample(cfg: dict, members: dict[str, list[str]]) -> list[tuple[str, str]]:
-    """(code, group) of the individuals kept: n per group, n = smallest group."""
+    """(code, group) of the individuals kept: n per group, n = smallest group.
+    Each group draws with its own seed, so adding a group changes no other draw."""
     n = min(len(v) for v in members.values())
-    rng = np.random.default_rng(derive_seed(global_seed(cfg), "doubletons"))
     out = []
     for g in sorted(members):
+        rng = np.random.default_rng(derive_seed(global_seed(cfg), "doubletons", g))
         picked = sorted(rng.choice(sorted(members[g]), size=n, replace=False).tolist())
         out += [(c, g) for c in picked]
     return out
@@ -56,6 +59,11 @@ def write_subsample(cfg: dict, samples_tsv: Path, groups: list[str], out: Path) 
             members.setdefault(g, []).append(c)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text("code\tgroup\n" + "".join(f"{c}\t{g}\n" for c, g in subsample(cfg, members)))
+
+
+def min_called(coverage: float, n: int) -> int:
+    """Smallest number of genotyped individuals that is at least `coverage` of n."""
+    return math.ceil(coverage * n - 1e-9)
 
 
 def _read_subsample(path: Path) -> list[tuple[str, str]]:
@@ -82,6 +90,7 @@ def shared_counts(cfg: dict, zarr_path: Path, chrom: str, chosen: list[tuple[str
             if r["chrom"] == chrom:
                 keep |= (pos >= r["start"]) & (pos <= r["end"])
     n = len(idx)
+    need = min_called(s["coverage"], n)
     shared = np.zeros((n, n), dtype=np.int64)
     gt_store = root["calldata/GT"]
     for lo in range(0, len(pos), block):
@@ -89,11 +98,11 @@ def shared_counts(cfg: dict, zarr_path: Path, chrom: str, chosen: list[tuple[str
         if not k.any():
             continue
         gt = np.asarray(gt_store[lo:lo + block])[k][:, idx]  # sites x individuals x 2
-        called = (gt >= 0).all(axis=2)
-        alt = ((gt == 1) & called[:, :, None]).sum(axis=(1, 2))
-        ref = ((gt == 0) & called[:, :, None]).sum(axis=(1, 2))
-        is_dbl = (np.minimum(alt, ref) == 2) & (called.sum(axis=1) >= s["coverage"] * n)
-        het = (gt[is_dbl].sum(axis=2) == 1) & called[is_dbl]  # carriers of the minor allele
+        called = (gt >= 0).all(axis=2)  # individuals with both alleles called
+        # allele counts over every called allele (a half-called genotype still counts), as in the legacy method
+        n_alt, n_ref = (gt == 1).sum(axis=(1, 2)), (gt == 0).sum(axis=(1, 2))
+        is_dbl = (np.minimum(n_alt, n_ref) == 2) & (called.sum(axis=1) >= need)
+        het = (gt[is_dbl].sum(axis=2) == 1) & called[is_dbl]  # heterozygous individuals
         h = het.astype(np.int64)
         shared += h.T @ h
     np.fill_diagonal(shared, 0)
