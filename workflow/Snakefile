@@ -26,6 +26,14 @@ except moira_config.ConfigError as exc:
     raise WorkflowError(str(exc))
 CONTRASTS = moira_groups.contrasts(GROUPS)
 
+from moira import figures as moira_figures  # noqa: E402
+
+try:
+    moira_figures.validate_figure_cfg(
+        config, GROUPS, list(moira_groups.read_table(config["input"]["metadata"]["table"])[0]))
+except moira_config.ConfigError as exc:
+    raise WorkflowError(str(exc))
+
 from snakemake.logging import logger  # noqa: E402
 from moira import stages as moira_stages  # noqa: E402
 
@@ -38,6 +46,7 @@ SCRATCH = Path(config["paths"]["scratch"]) / config["dataset"]["name"]
 
 
 include: "rules/prep.smk"
+include: "rules/figures.smk"
 
 
 _disk = moira_stages.disk_warning(config)

@@ -5,6 +5,8 @@ dependencies:
   - msprime
   - numpy
   - pandas
+  - matplotlib
+  - pillow
   - pytest
   - pyyaml
   - jsonschema

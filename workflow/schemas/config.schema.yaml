@@ -131,7 +131,20 @@ properties:
                 step: {type: integer, minimum: 1}
                 r2: {type: number, exclusiveMinimum: 0, maximum: 1}
   params: {type: object}
-  figures: {type: object}
+  figures:
+    type: object
+    additionalProperties: false
+    properties:
+      formats:
+        type: array
+        minItems: 1
+        items: {enum: [png, pdf, svg]}
+      dpi: {type: integer, minimum: 72, default: 900}
+      title: {type: boolean, default: false}
+      color_by: {type: string, minLength: 1}
+      shape_by: {type: string, minLength: 1}
+      labels: {type: object, additionalProperties: {type: string}}
+      colors: {type: object, additionalProperties: {type: string}}
   resources: {type: object}
   validation: {type: object}
   tools:
