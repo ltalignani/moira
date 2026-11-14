@@ -24,4 +24,13 @@ analyses: []        # e.g. [pca, localpca, fst, gone2]
 #     n_corners: 3
 #     chromosomes: []       # default: all autosomes
 #     r_library: /path/to/R # lostruct goes in <r_library>/lostruct-<commit> (default r_library: <scratch>/R)
+#   admixture:      # needs tools.admixture (config/local.yaml); seeds derive from `seed`
+#     subsets: 10           # random SNP subsets
+#     subset_size: 100000
+#     replicates: 10        # runs per subset and K
+#     k_min: 1
+#     k_max: 5
+#     min_success_fraction: 0.9   # share of runs that must succeed for the gather step
+#     chromosomes: []       # default: all autosomes
+#     region_set: null      # name of a set in `regions` to restrict the SNPs
 seed: 42

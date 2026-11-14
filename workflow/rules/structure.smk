@@ -1,4 +1,5 @@
-# Structure: PCA and local PCA (more analyses follow in later tickets).
+# Structure: PCA, local PCA and ADMIXTURE (more analyses follow in later tickets).
+from moira import admixture as moira_admixture
 from moira import localpca as moira_localpca
 from moira import pca as moira_pca
 
@@ -206,3 +207,161 @@ rule structure_localpca_figures:
     shell:
         "python {params.script:q} plot --config-json {params.cfg:q} --mds {input:q} "
         "--figdir {params.figdir:q} --chroms {params.chroms} 2> {log:q}"
+
+
+# ---- ADMIXTURE (external binary) ------------------------------------------------------------
+ADM_DIR = RESULTS / "structure" / "admixture"
+ADM_WORK = SCRATCH / "admixture"
+ADM_SCRIPT = Path(workflow.basedir) / "scripts" / "structure_admixture.py"
+_adm = moira_admixture.settings(config)
+# a run that still fails on its last attempt is recorded as failed instead of stopping the gather
+ADM_MAX_ATTEMPTS = getattr(getattr(workflow, "execution_settings", None), "retries", 0) + 1
+
+if "admixture" in config["analyses"]:
+    try:
+        moira_admixture.validate(config)
+    except moira_config.ConfigError as exc:
+        raise WorkflowError(str(exc))
+    ADM_CHROMS = moira_admixture.selected_chromosomes(config)
+    ADM_RUNS = moira_admixture.runs(config)
+    ADM_KS = list(range(_adm["k_min"], _adm["k_max"] + 1))
+    ADM_FIGURES = [ADM_DIR / "figures" / f"{n}.{e}" for e in _FIG_FORMATS
+                   for n in ["admixture_cv_error", *(f"admixture_q_K{k}" for k in ADM_KS)]]
+    TARGETS += [ADM_DIR / "admixture_cv.tsv", *ADM_FIGURES]
+else:
+    ADM_CHROMS, ADM_RUNS, ADM_KS, ADM_FIGURES = [], [], [], []
+
+
+rule structure_admixture_prepare:
+    input:
+        bcf=expand(STAGES / "profile" / _adm["profile"] / "{chrom}.bcf", chrom=ADM_CHROMS),
+        csi=expand(STAGES / "profile" / _adm["profile"] / "{chrom}.bcf.csi", chrom=ADM_CHROMS),
+    output:
+        multiext(str(ADM_WORK / "all"), ".bed", ".bim", ".fam"),
+    params:
+        cfg=cfg_json("params", "regions", "genome"),
+        script=ADM_SCRIPT,
+        prefix=ADM_WORK / "all",
+    log:
+        RESULTS / "logs" / "structure_admixture_prepare.log",
+    conda:
+        "../envs/cli-genomics.yaml"
+    threads: 1
+    resources:
+        mem_mb=lambda wc, attempt: 4000 * attempt,
+    benchmark:
+        RESULTS / "benchmarks" / "structure_admixture_prepare.tsv"
+    shell:
+        "python {params.script:q} prepare --config-json {params.cfg:q} --bcfs {input.bcf:q} "
+        "--prefix {params.prefix:q} 2> {log:q}"
+
+
+rule structure_admixture_subset:
+    input:
+        multiext(str(ADM_WORK / "all"), ".bed", ".bim", ".fam"),
+    output:
+        multiext(str(ADM_WORK / "subsets" / "F{subset}"), ".bed", ".bim", ".fam"),
+    params:
+        cfg=cfg_json("params", "seed"),
+        script=ADM_SCRIPT,
+        prefix=ADM_WORK / "all",
+        out=lambda wc: ADM_WORK / "subsets" / f"F{wc.subset}",
+    wildcard_constraints:
+        subset=r"\d+",
+    log:
+        RESULTS / "logs" / "structure_admixture_subset" / "F{subset}.log",
+    conda:
+        "../envs/cli-genomics.yaml"
+    threads: 1
+    resources:
+        mem_mb=lambda wc, attempt: 4000 * attempt,
+    benchmark:
+        RESULTS / "benchmarks" / "structure_admixture_subset" / "F{subset}.tsv"
+    shell:
+        "python {params.script:q} subset --config-json {params.cfg:q} --prefix {params.prefix:q} "
+        "--subset {wildcards.subset} --out {params.out:q} 2> {log:q}"
+
+
+rule structure_admixture_run:
+    input:
+        multiext(str(ADM_WORK / "subsets" / "F{subset}"), ".bed", ".bim", ".fam"),
+    output:
+        ADM_DIR / "runs" / "F{subset}" / "K{k}" / "r{replicate}" / "status.json",
+    params:
+        cfg=cfg_json("seed"),
+        script=ADM_SCRIPT,
+        binary=(config.get("tools") or {}).get("admixture", ""),
+        bed=lambda wc: ADM_WORK / "subsets" / f"F{wc.subset}.bed",
+        outdir=lambda wc: ADM_DIR / "runs" / f"F{wc.subset}" / f"K{wc.k}" / f"r{wc.replicate}",
+        max_attempts=ADM_MAX_ATTEMPTS,
+    wildcard_constraints:
+        subset=r"\d+",
+        k=r"\d+",
+        replicate=r"\d+",
+    log:
+        RESULTS / "logs" / "structure_admixture_run" / "F{subset}_K{k}_r{replicate}.log",
+    conda:
+        "../envs/python-popgen.yaml"
+    threads: 4
+    resources:
+        mem_mb=lambda wc, attempt: 4000 * attempt,
+        attempt=lambda wc, attempt: attempt,
+    benchmark:
+        RESULTS / "benchmarks" / "structure_admixture_run" / "F{subset}_K{k}_r{replicate}.tsv"
+    shell:
+        "python {params.script:q} run --config-json {params.cfg:q} --binary {params.binary:q} "
+        "--bed {params.bed:q} --subset {wildcards.subset} --k {wildcards.k} "
+        "--replicate {wildcards.replicate} --threads {threads} --outdir {params.outdir:q} "
+        "--attempt {resources.attempt} --max-attempts {params.max_attempts} 2> {log:q}"
+
+
+rule structure_admixture_gather:
+    input:
+        runs=[ADM_DIR / "runs" / f"F{f}" / f"K{k}" / f"r{r}" / "status.json" for f, k, r in ADM_RUNS],
+        samples=CHECK_DIR / "samples.tsv",
+    output:
+        cv=ADM_DIR / "admixture_cv.tsv",
+        q=[ADM_DIR / f"admixture_Q_K{k}.tsv" for k in ADM_KS],
+    params:
+        cfg=cfg_json("params"),
+        script=ADM_SCRIPT,
+        rundir=ADM_DIR / "runs",
+        outdir=ADM_DIR,
+    log:
+        RESULTS / "logs" / "structure_admixture_gather.log",
+    conda:
+        "../envs/python-popgen.yaml"
+    threads: 1
+    resources:
+        mem_mb=lambda wc, attempt: 2000 * attempt,
+    benchmark:
+        RESULTS / "benchmarks" / "structure_admixture_gather.tsv"
+    shell:
+        "python {params.script:q} gather --config-json {params.cfg:q} --rundir {params.rundir:q} "
+        "--samples {input.samples:q} --outdir {params.outdir:q} 2>&1 | tee {log:q}"
+
+
+rule structure_admixture_figures:
+    input:
+        cv=ADM_DIR / "admixture_cv.tsv",
+        q=[ADM_DIR / f"admixture_Q_K{k}.tsv" for k in ADM_KS],
+        colors=FIG_DIR / "colors.tsv",
+    output:
+        ADM_FIGURES,
+    params:
+        cfg=cfg_json("params", "figures"),
+        script=ADM_SCRIPT,
+        outdir=ADM_DIR,
+        figdir=ADM_DIR / "figures",
+    log:
+        RESULTS / "logs" / "structure_admixture_figures.log",
+    conda:
+        "../envs/python-popgen.yaml"
+    threads: 1
+    resources:
+        mem_mb=lambda wc, attempt: 4000 * attempt,
+    benchmark:
+        RESULTS / "benchmarks" / "structure_admixture_figures.tsv"
+    shell:
+        "python {params.script:q} plot --config-json {params.cfg:q} --outdir {params.outdir:q} "
+        "--colors {input.colors:q} --figdir {params.figdir:q} 2> {log:q}"

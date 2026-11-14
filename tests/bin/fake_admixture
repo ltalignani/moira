@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""Stand-in for the ADMIXTURE binary in tests (the real one is osx-64 only).
+
+Same command line and output files as ADMIXTURE 1.3:
+  admixture [--cv] [-s SEED] [-jN] FILE.bed K
+writes FILE.K.Q and FILE.K.P in the working directory and prints the
+log-likelihood and, with --cv, "CV error (K=k): x". Results are deterministic
+in (seed, K, input SNPs). FAKE_ADMIXTURE_FAIL_K=k makes every run with that K fail.
+"""
+import os
+import random
+import sys
+import zlib
+from pathlib import Path
+
+args = sys.argv[1:]
+if len(args) < 2:
+    print("ADMIXTURE Version 1.3.0 (fake)\nUsage: admixture <input file> <K>")
+    sys.exit(1)
+cv = "--cv" in args
+seed = 43
+rest = []
+i = 0
+while i < len(args):
+    a = args[i]
+    if a == "-s":
+        seed = int(args[i + 1]); i += 2; continue
+    if a.startswith("-s") and a[2:].isdigit():
+        seed = int(a[2:])
+    elif not a.startswith("-"):
+        rest.append(a)
+    i += 1
+bed, k = Path(rest[0]), int(rest[1])
+if os.environ.get("FAKE_ADMIXTURE_FAIL_K") == str(k):
+    print(f"Error: simulated failure for K={k}", file=sys.stderr)
+    sys.exit(1)
+fam = bed.with_suffix(".fam").read_text().splitlines()
+bim = bed.with_suffix(".bim").read_bytes()
+rng = random.Random(f"{seed}:{k}:{zlib.crc32(bim)}")
+prefix = bed.stem
+with open(f"{prefix}.{k}.Q", "w") as fh:
+    for _ in fam:
+        w = [rng.random() + 1e-3 for _ in range(k)]
+        fh.write(" ".join(f"{x / sum(w):.6f}" for x in w) + "\n")
+with open(f"{prefix}.{k}.P", "w") as fh:
+    for _ in bim.splitlines():
+        fh.write(" ".join(f"{rng.random():.6f}" for _ in range(k)) + "\n")
+print(f"Loglikelihood: {-1000.0 * (1 + 1 / k) - rng.random():.6f}")
+if cv:
+    print(f"CV error (K={k}): {0.5 + 0.02 * (k - 3) ** 2 + 0.01 * rng.random():.5f}")
