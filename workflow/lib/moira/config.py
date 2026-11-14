@@ -1,0 +1,164 @@
+"""Dataset config validation. Fail fast, name the problem, never echo secrets."""
+from __future__ import annotations
+
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import yaml
+from jsonschema import Draft7Validator
+
+from .analyses import ANALYSES
+
+SCHEMA_PATH = Path(__file__).resolve().parents[2] / "schemas" / "config.schema.yaml"
+SECRET_KEY = re.compile(r"(api[_-]?key|secret|token|password)", re.I)
+SECRET_VALUE = re.compile(r"\b(sk-[A-Za-z0-9_-]{8,}|[A-Za-z0-9]{32,})\b")
+
+
+class ConfigError(Exception):
+    """Raised with a message listing every problem found."""
+
+
+def _dotted(path) -> str:
+    return ".".join(str(p) for p in path) or "<config>"
+
+
+def _get(cfg: dict, dotted: str):
+    cur = cfg
+    for part in dotted.split("."):
+        if not isinstance(cur, dict) or part not in cur:
+            return None
+        cur = cur[part]
+    return cur
+
+
+def _find_secrets(node, path=()) -> list[str]:
+    found = []
+    if isinstance(node, dict):
+        for k, v in node.items():
+            if SECRET_KEY.search(str(k)):
+                found.append(_dotted((*path, k)))
+            else:
+                found.extend(_find_secrets(v, (*path, k)))
+    elif isinstance(node, list):
+        for i, v in enumerate(node):
+            found.extend(_find_secrets(v, (*path, i)))
+    elif isinstance(node, str) and SECRET_VALUE.search(node) and node.startswith("sk-"):
+        found.append(_dotted(path))
+    return found
+
+
+def load_schema() -> dict:
+    return yaml.safe_load(SCHEMA_PATH.read_text())
+
+
+def problems(cfg: dict) -> list[str]:
+    """All problems with a config, as readable messages (empty list = valid)."""
+    out: list[str] = []
+    for loc in _find_secrets(cfg):
+        out.append(f"{loc}: secrets such as API keys must never be set in the config; "
+                   "provide them through environment variables (ANTHROPIC_API_KEY, ALBERT_API_KEY)")
+    if out:
+        return out  # do not validate further, nothing from the secret is echoed
+    validator = Draft7Validator(load_schema())
+    for err in sorted(validator.iter_errors(cfg), key=lambda e: list(e.absolute_path)):
+        loc = _dotted(err.absolute_path)
+        if err.validator == "required":
+            missing = re.findall(r"'([^']+)' is a required property", err.message)
+            loc = _dotted([*err.absolute_path, missing[0]]) if missing else loc
+            out.append(f"{loc}: required field is missing")
+        elif err.validator == "additionalProperties":
+            extra = re.findall(r"'([^']+)'", err.message)
+            out.append(f"{loc}: unknown field(s) {', '.join(extra)}")
+        else:
+            out.append(f"{loc}: {err.message}")
+    if out:
+        return out
+    species = cfg.get("species") or {}
+    for name in cfg["analyses"]:
+        spec = ANALYSES.get(name)
+        if spec is None:
+            out.append(f"analyses: unknown analysis '{name}' (known: {', '.join(sorted(ANALYSES))})")
+            continue
+        for param in spec.get("species", []):
+            if param not in species:
+                out.append(f"analysis '{name}' requires species.{param}, which is not set")
+        for dotted in spec.get("needs", []):
+            if _get(cfg, dotted) in (None, [], {}):
+                out.append(f"analysis '{name}' requires {dotted}, which is not set")
+        for other in spec.get("requires_analyses", []):
+            if other not in cfg["analyses"]:
+                out.append(f"analysis '{name}' requires analysis '{other}' to be enabled")
+        for tool in spec.get("tools", []):
+            if tool not in (cfg.get("tools") or {}):
+                out.append(f"analysis '{name}' requires tools.{tool} (path of the {tool} binary)")
+    chroms = cfg["genome"]["chromosomes"]
+    for inv in cfg.get("inversions", []):
+        if inv["chrom"] not in chroms:
+            out.append(f"inversions.{inv['name']}: chromosome '{inv['chrom']}' is not in genome.chromosomes")
+        if inv["end"] <= inv["start"]:
+            out.append(f"inversions.{inv['name']}: end must be greater than start")
+    return out
+
+
+def check_tools(cfg: dict) -> list[str]:
+    """Check that every external binary needed by an enabled analysis exists
+    and responds (started with no arguments, killed after check_timeout_s)."""
+    tools = cfg.get("tools") or {}
+    timeout = tools.get("check_timeout_s", 10)
+    needed = sorted({t for a in cfg["analyses"] for t in ANALYSES[a].get("tools", [])})
+    errors = []
+    for tool in needed:
+        path = Path(tools[tool])
+        if not path.is_file():
+            errors.append(f"tools.{tool}: binary not found at {path}")
+            continue
+        try:
+            subprocess.run([str(path)], capture_output=True, timeout=timeout, stdin=subprocess.DEVNULL)
+        except subprocess.TimeoutExpired:
+            errors.append(f"tools.{tool}: binary at {path} did not respond within {timeout} s")
+        except OSError as exc:
+            errors.append(f"tools.{tool}: binary at {path} cannot be executed ({exc.strerror})")
+    return errors
+
+
+def validate(cfg: dict, check_binaries: bool = True) -> dict:
+    """Return cfg with defaults applied, or raise ConfigError listing all problems."""
+    errs = problems(cfg)
+    if not errs and check_binaries:
+        errs = check_tools(cfg)
+    if errs:
+        raise ConfigError("Invalid Moira configuration:\n  - " + "\n  - ".join(errs))
+    cfg = dict(cfg)
+    cfg.setdefault("min_group_size", 8)
+    cfg["input"]["vcf"].setdefault("sites", "all")
+    cfg["input"]["vcf"].setdefault("phased", False)
+    return cfg
+
+
+def main(argv=None) -> int:
+    """python -m moira.config CONFIG [LOCAL_CONFIG...] : validate and exit 0/1."""
+    argv = sys.argv[1:] if argv is None else argv
+    cfg: dict = {}
+    for f in argv:
+        _deep_update(cfg, yaml.safe_load(Path(f).read_text()) or {})
+    try:
+        validate(cfg)
+    except ConfigError as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    print("config OK")
+    return 0
+
+
+def _deep_update(base: dict, new: dict) -> None:
+    for k, v in new.items():
+        if isinstance(v, dict) and isinstance(base.get(k), dict):
+            _deep_update(base[k], v)
+        else:
+            base[k] = v
+
+
+if __name__ == "__main__":
+    sys.exit(main())

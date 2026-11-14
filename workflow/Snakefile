@@ -1,0 +1,26 @@
+"""Moira: a generic local population-genomics pipeline.
+
+Run (see README):  snakemake --profile profiles/local \
+    --configfile config/dataset.yaml config/local.yaml
+"""
+import sys
+from pathlib import Path
+
+from snakemake.exceptions import WorkflowError
+
+sys.path.insert(0, str(Path(workflow.basedir) / "lib"))
+from moira import config as moira_config  # noqa: E402
+
+try:
+    _validated = moira_config.validate(dict(config))
+except moira_config.ConfigError as exc:
+    raise WorkflowError(str(exc))
+config.update(_validated)
+
+RESULTS = Path(config["paths"]["results"]) / config["dataset"]["name"]
+SCRATCH = Path(config["paths"]["scratch"]) / config["dataset"]["name"]
+
+
+rule all:
+    input:
+        [],

@@ -1,0 +1,10 @@
+name: moira-cli-genomics
+channels: [conda-forge, bioconda]
+dependencies:
+  - bcftools
+  - htslib
+  - plink=1.9
+  - plink2
+  - vcftools
+  - snpeff
+  - baypass=3.1

@@ -1,0 +1,12 @@
+name: moira-test
+channels: [conda-forge, bioconda]
+dependencies:
+  - python=3.12
+  - msprime
+  - numpy
+  - pandas
+  - pytest
+  - pyyaml
+  - jsonschema
+  - htslib
+  - bcftools

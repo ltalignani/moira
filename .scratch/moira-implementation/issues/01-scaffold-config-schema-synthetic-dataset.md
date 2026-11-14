@@ -4,10 +4,10 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] A dry run on a valid synthetic dataset config succeeds with no analysis enabled
-- [ ] Invalid configs (missing field, wrong type, enabled analysis lacking a required species parameter, API key present in the config) are rejected before any job runs, with a message naming the problem
-- [ ] Missing or non-responding external binaries are reported at startup
-- [ ] The synthetic dataset is regenerated identically from the same seed and is never committed
-- [ ] Tests run with pytest and a README documents the single run command
+- [x] A dry run on a valid synthetic dataset config succeeds with no analysis enabled
+- [x] Invalid configs (missing field, wrong type, enabled analysis lacking a required species parameter, API key present in the config) are rejected before any job runs, with a message naming the problem
+- [x] Missing or non-responding external binaries are reported at startup
+- [x] The synthetic dataset is regenerated identically from the same seed and is never committed
+- [x] Tests run with pytest and a README documents the single run command

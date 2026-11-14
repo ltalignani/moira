@@ -1,0 +1,16 @@
+name: moira-python-popgen
+channels: [conda-forge]
+dependencies:
+  - python=3.14
+  - zarr=3.4.2
+  - numpy=2.5.4
+  - dask=2026.8.0
+  - pandas=3.1.0
+  - scipy=1.18.1
+  - matplotlib=3.11.2
+  - seaborn
+  - pyyaml
+  - pip
+  - pip:
+      # pinned until 2.1 is published and tested
+      - scikit-allel2==2.0.0

@@ -1,0 +1,4 @@
+# Copy to config/local.yaml (git-ignored): machine-specific values only.
+tools:
+  gone2: /path/to/gone2
+  admixture: /path/to/admixture

@@ -1,0 +1,35 @@
+# Moira
+
+A local Snakemake pipeline for population genomics (structure, diversity,
+demographic history, selection) on any species and set of populations, from a
+raw all-sites VCF plus a sample metadata table. See `CONTEXT.md` for the
+vocabulary and `.scratch/moira-pipeline/PRD.md` for the full specification.
+
+## Run
+
+```
+snakemake --snakefile workflow/Snakefile --profile profiles/local \
+    --configfile config/<dataset>.yaml config/local.yaml
+```
+
+Add `--dry-run` to check the config and see what would run. The config is
+validated (schema, analysis requirements, external binaries) before any job.
+Use `config/dataset.example.yaml` and `config/local.example.yaml` as starting
+points; `config/local.yaml` is untracked and holds machine-specific values.
+API keys never go in a config (environment variables only).
+
+## Synthetic dataset and tests
+
+A small seeded synthetic dataset (3 groups x 10 diploids, 3 chromosomes,
+phased, with a depth layer) is generated on demand and never committed:
+
+```
+python -m moira.synthetic --out synthetic/ [--seed 1] [--chrom-length 5000000]
+```
+(with `PYTHONPATH=workflow/lib`). Tests (pytest, in the `moira-test` conda env
+defined by `workflow/envs/test.yaml`; set `MOIRA_SNAKEMAKE` if `snakemake` is
+not on the PATH):
+
+```
+pytest tests
+```

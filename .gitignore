@@ -9,3 +9,12 @@ resources/
 .env*
 secrets*
 *.key
+
+# machine-specific config and generated test data
+config/local.yaml
+config/*.local.yaml
+synthetic/
+tests/.data/
+__pycache__/
+*.pyc
+.pytest_cache/

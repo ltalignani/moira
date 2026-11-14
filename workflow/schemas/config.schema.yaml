@@ -1,0 +1,117 @@
+$schema: http://json-schema.org/draft-07/schema#
+title: Moira dataset config
+type: object
+additionalProperties: false
+required: [dataset, paths, input, genome, analyses, seed]
+properties:
+  dataset:
+    type: object
+    required: [name]
+    additionalProperties: false
+    properties:
+      name: {type: string, pattern: "^[A-Za-z0-9_.-]+$"}
+  paths:
+    type: object
+    required: [results, scratch]
+    additionalProperties: false
+    properties:
+      results: {type: string, minLength: 1}
+      scratch: {type: string, minLength: 1}
+  input:
+    type: object
+    required: [vcf, reference, metadata]
+    additionalProperties: false
+    properties:
+      vcf:
+        type: object
+        required: [files]
+        additionalProperties: false
+        properties:
+          files: {type: array, minItems: 1, items: {type: string, minLength: 1}}
+          sites: {enum: [all, variants], default: all}
+          phased: {type: boolean, default: false}
+          checksums: {type: string}
+          rename: {type: object}
+      reference: {type: string, minLength: 1}
+      annotation: {type: string, minLength: 1}
+      metadata:
+        type: object
+        required: [table, grouping_column]
+        additionalProperties: false
+        properties:
+          table: {type: string, minLength: 1}
+          grouping_column: {type: string, minLength: 1}
+          exclude: {type: string, minLength: 1}
+  genome:
+    type: object
+    required: [chromosomes]
+    additionalProperties: false
+    properties:
+      chromosomes:
+        type: object
+        minProperties: 1
+        additionalProperties:
+          type: object
+          required: [type]
+          additionalProperties: false
+          properties:
+            type: {enum: [autosome, X, Y, mitochondrion, excluded]}
+  regions: {type: object}
+  inversions:
+    type: array
+    items:
+      type: object
+      required: [name, chrom, start, end]
+      additionalProperties: false
+      properties:
+        name: {type: string}
+        chrom: {type: string}
+        start: {type: integer, minimum: 1}
+        end: {type: integer, minimum: 1}
+  species:
+    type: object
+    additionalProperties: false
+    properties:
+      mutation_rate: {type: number, exclusiveMinimum: 0}
+      recombination_rate:
+        oneOf:
+          - {type: number, exclusiveMinimum: 0}
+          - type: object
+            required: [map]
+            additionalProperties: false
+            properties: {map: {type: string}}
+      generation_time: {type: number, exclusiveMinimum: 0}
+  analyses:
+    type: array
+    uniqueItems: true
+    items: {type: string}
+  min_group_size: {type: integer, minimum: 1, default: 8}
+  filters: {type: object}
+  params: {type: object}
+  figures: {type: object}
+  resources: {type: object}
+  validation: {type: object}
+  tools:
+    type: object
+    additionalProperties: false
+    properties:
+      gone2: {type: string, minLength: 1}
+      admixture: {type: string, minLength: 1}
+      check_timeout_s: {type: number, exclusiveMinimum: 0, default: 10}
+  ai:
+    type: object
+    additionalProperties: false
+    properties:
+      provider: {enum: [anthropic, albert]}
+      model: {type: string}
+      base_url: {type: string}
+      send_group_names: {type: boolean, default: false}
+      max_calls: {type: integer, minimum: 0}
+      max_output_tokens: {type: integer, minimum: 1}
+  control:
+    type: object
+    additionalProperties: false
+    properties:
+      allow_run: {type: boolean, default: false}
+      max_cores: {type: integer, minimum: 1}
+  seed: {type: integer, minimum: 0}

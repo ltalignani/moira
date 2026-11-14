@@ -1,0 +1,18 @@
+# Example dataset config. Copy to config/<name>.yaml and edit.
+# Machine-specific values (absolute paths, tool binaries) go in config/local.yaml (untracked).
+dataset: {name: my_dataset}
+paths: {results: /path/to/results, scratch: /path/to/scratch}
+input:
+  vcf: {files: [/path/to/raw.all_sites.vcf.gz], sites: all, phased: false}
+  reference: /path/to/reference.fa
+  metadata: {table: /path/to/samples.meta.txt, grouping_column: population}
+genome:
+  chromosomes:
+    chr1: {type: autosome}
+    chr2: {type: autosome}
+species:            # no defaults: set what the enabled analyses need
+  mutation_rate: 2.8e-9
+  recombination_rate: 1.0e-8
+  generation_time: 0.1
+analyses: []        # e.g. [pca, fst, gone2]
+seed: 42
