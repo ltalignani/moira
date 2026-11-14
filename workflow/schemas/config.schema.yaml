@@ -158,7 +158,11 @@ properties:
       labels: {type: object, additionalProperties: {type: string}}
       colors: {type: object, additionalProperties: {type: string}}
   resources: {type: object}
-  validation: {type: object}
+  validation:
+    type: object
+    additionalProperties: false
+    properties:
+      manifest: {type: string, minLength: 1}
   tools:
     type: object
     additionalProperties: false

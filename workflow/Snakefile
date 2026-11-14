@@ -55,6 +55,7 @@ TARGETS = []
 include: "rules/prep.smk"
 include: "rules/figures.smk"
 include: "rules/structure.smk"
+include: "rules/validation.smk"
 
 
 from moira.analyses import IMPLEMENTED  # noqa: E402
