@@ -10,6 +10,8 @@ from pathlib import Path
 import numpy as np
 
 from . import params
+from .genotypes import in_regions
+from .mask import read_samples
 from .figures import (MARKERS, assign_colors, fig_cfg, new_figure, read_colors,
                       save_figure, set_title)
 
@@ -47,12 +49,7 @@ def run(cfg: dict, zarrs: list[Path], chroms: list[str], samples_tsv: Path, outd
     for chrom, path in zip(chroms, zarrs):
         root = zarr.open(str(path), mode="r")
         pos = np.asarray(root["variants/POS"][:])
-        keep = np.ones(len(pos), dtype=bool)
-        if regions is not None:
-            keep = np.zeros(len(pos), dtype=bool)
-            for r in regions:
-                if r["chrom"] == chrom:
-                    keep |= (pos >= r["start"]) & (pos <= r["end"])
+        keep = in_regions(pos, chrom, regions)
         sample_names = [str(x) for x in root["samples"][:]]
         if names is None:
             names = sample_names
@@ -76,7 +73,7 @@ def run(cfg: dict, zarrs: list[Path], chroms: list[str], samples_tsv: Path, outd
     outdir.mkdir(parents=True, exist_ok=True)
     pcs = [f"PC{i + 1}" for i in range(k)]
     meta = _read_meta(cfg)
-    group_of = {c: g for _v, c, g in (l.split("\t") for l in samples_tsv.read_text().splitlines()[1:] if l)}
+    group_of = {c: g for _v, c, g in read_samples(samples_tsv)}
     extra = [c for c in next(iter(meta.values())) if c not in ("code",)]
     with open(outdir / "pca_coords.tsv", "w") as fh:
         fh.write("\t".join(["code", "group", *extra, *pcs]) + "\n")

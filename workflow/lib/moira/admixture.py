@@ -20,6 +20,7 @@ from pathlib import Path
 import numpy as np
 
 from . import params
+from .mask import read_samples
 from .seeds import derive_seed, global_seed
 
 DEFAULTS = {"profile": "admixture", "subsets": 10, "subset_size": 100_000, "replicates": 10,
@@ -156,7 +157,7 @@ def gather(cfg: dict, rundir: Path, samples_tsv: Path, outdir: Path) -> None:
         raise SystemExit(f"admixture: only {len(ok)} of {len(rows)} runs succeeded, fewer than "
                          f"params.admixture.min_success_fraction ({s['min_success_fraction']}); "
                          f"see {outdir / 'admixture_cv.tsv'} and the run logs")
-    group_of = {c: g for _v, c, g in (l.split("\t") for l in samples_tsv.read_text().splitlines()[1:] if l)}
+    group_of = {c: g for _v, c, g in read_samples(samples_tsv)}
     for k in range(s["k_min"], s["k_max"] + 1):
         cand = [x for x in ok if x["K"] == k]
         out = outdir / f"admixture_Q_K{k}.tsv"

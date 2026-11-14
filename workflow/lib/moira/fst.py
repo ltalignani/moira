@@ -20,6 +20,8 @@ from pathlib import Path
 import numpy as np
 
 from . import params
+from .genotypes import gt_blocks, open_samples
+from .mask import read_samples
 
 DEFAULTS = {"profile": "fst", "block_variants": 10_000}
 
@@ -48,40 +50,21 @@ def computed_contrasts(contrasts: list[str], groups: list[str]) -> list[str]:
     return out
 
 
-def _members(samples_tsv: Path) -> dict[str, str]:
-    return {c: g for _v, c, g in (l.split("\t") for l in samples_tsv.read_text().splitlines()[1:] if l)}
-
-
 def allele_counts(cfg: dict, zarrs: list[Path], chroms: list[str], samples_tsv: Path,
                   groups: tuple[str, str], block: int = 50_000) -> tuple[np.ndarray, np.ndarray]:
     """Reference and alternate allele counts of each group at every site (biallelic
     stage), read by blocks of sites so memory does not grow with chromosome length."""
-    import zarr
-
     s = settings(cfg)
     regions = (cfg.get("regions") or {}).get(s.get("region_set") or "", None)
-    group_of = _members(samples_tsv)
+    group_of = {c: g for _v, c, g in read_samples(samples_tsv)}
     acs = ([], [])
     for chrom, path in zip(chroms, zarrs):
-        root = zarr.open(str(path), mode="r")
-        names = [str(x) for x in root["samples"][:]]
+        names = open_samples(path)
         idx = [[j for j, n in enumerate(names) if group_of.get(n) == g] for g in groups]
         for g, ix in zip(groups, idx):
             if not ix:
                 raise SystemExit(f"fst: group '{g}' has no sample in {path}")
-        pos = np.asarray(root["variants/POS"][:])
-        keep = np.ones(len(pos), dtype=bool)
-        if regions is not None:
-            keep = np.zeros(len(pos), dtype=bool)
-            for r in regions:
-                if r["chrom"] == chrom:
-                    keep |= (pos >= r["start"]) & (pos <= r["end"])
-        gt_store = root["calldata/GT"]
-        for lo in range(0, len(pos), block):
-            k = keep[lo:lo + block]
-            if not k.any():
-                continue
-            gt = np.asarray(gt_store[lo:lo + block])[k]
+        for _pos, gt in gt_blocks(path, chrom, regions, block):
             for i, ix in enumerate(idx):
                 sub = gt[:, ix]
                 acs[i].append(np.column_stack([(sub == 0).sum(axis=(1, 2)), (sub == 1).sum(axis=(1, 2))]))
@@ -146,7 +129,7 @@ def gather(parts: list[Path], groups: list[str], outdir: Path) -> None:
 
 
 def plot(cfg: dict, outdir: Path, colors_tsv: Path, figdir: Path) -> None:
-    from .figures import new_figure, read_colors, save_figure, set_title
+    from .figures import heatmap, read_colors, save_figure, set_title
 
     with open(outdir / "fst.tsv", newline="") as fh:
         rows = list(csv.DictReader(fh, delimiter="\t"))
@@ -157,20 +140,9 @@ def plot(cfg: dict, outdir: Path, colors_tsv: Path, figdir: Path) -> None:
     groups = [r["group"] for r in rows]
     labels = {g: v["label"] for g, v in read_colors(colors_tsv).items()}
     m = np.array([[float(r[b]) if r[b] else np.nan for b in groups] for r in rows])
-    fig, ax = new_figure("single", height_mm=80)
-    im = ax.imshow(m, cmap="viridis", vmin=0)
-    for i, a in enumerate(groups):
-        for j, b in enumerate(groups):
-            if i != j and not np.isnan(m[i, j]):
-                z = zrows[a][b]
-                text = f"{m[i, j]:.3f}" + (f"\nz={float(z):.1f}" if z else "")
-                ax.text(j, i, text, ha="center", va="center", fontsize=5,
-                        color="white" if m[i, j] < np.nanmax(m) * 0.6 else "black")
-    ax.set_xticks(range(len(groups)))
-    ax.set_xticklabels([labels.get(g, g) for g in groups], rotation=45, ha="right")
-    ax.set_yticks(range(len(groups)))
-    ax.set_yticklabels([labels.get(g, g) for g in groups])
-    fig.colorbar(im, ax=ax, label="Hudson Fst", shrink=0.8)
+    notes = [[(f"{m[i, j]:.3f}" + (f"\nz={float(zrows[a][b]):.1f}" if zrows[a][b] else "")) if i != j else ""
+              for j, b in enumerate(groups)] for i, a in enumerate(groups)]
+    fig, ax = heatmap(m, groups, labels, "Hudson Fst", notes)
     set_title(ax, "Pairwise Hudson Fst", cfg)
     pairs_ = [(a, b) for a in groups for b in groups if a != b]
     save_figure(fig, figdir, "fst_heatmap",

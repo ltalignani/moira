@@ -9,11 +9,7 @@ _FIG_FORMATS = (config.get("figures") or {}).get("formats", ["png", "pdf"]) + ["
 PCA_FIGURES = [PCA_DIR / "figures" / f"{n}.{e}"
                for n in ("pca_scree", "pca_pc1_pc2", "pca_pc3_pc4") for e in _FIG_FORMATS]
 
-if "pca" in config["analyses"]:
-    try:
-        moira_pca.validate(config)
-    except moira_config.ConfigError as exc:
-        raise WorkflowError(str(exc))
+if enable_analysis("pca", moira_pca):
     PCA_CHROMS = moira_pca.selected_chromosomes(config)
     PCA_PROFILE = moira_pca.settings(config)["profile"]
     TARGETS += [PCA_DIR / "pca_coords.tsv", *PCA_FIGURES]
@@ -81,11 +77,7 @@ LPCA_SCRIPT = Path(workflow.basedir) / "scripts" / "structure_localpca.py"
 _lpca = moira_localpca.settings(config)
 LPCA_RLIB = Path(_lpca.get("r_library") or SCRATCH / "R") / f"lostruct-{LOSTRUCT_COMMIT[:12]}"
 
-if "localpca" in config["analyses"]:
-    try:
-        moira_localpca.validate(config)
-    except moira_config.ConfigError as exc:
-        raise WorkflowError(str(exc))
+if enable_analysis("localpca", moira_localpca):
     LPCA_CHROMS = moira_localpca.selected_chromosomes(config)
     LPCA_FIGURES = [LPCA_DIR / "figures" / f"localpca_{w}_{c}.{e}"
                     for c in LPCA_CHROMS for w in moira_localpca.FIGURES for e in _FIG_FORMATS]
@@ -219,11 +211,7 @@ _adm = moira_admixture.settings(config)
 # is set on the rule so the run knows which attempt is its last.
 ADM_RETRIES = _adm["retries"]
 
-if "admixture" in config["analyses"]:
-    try:
-        moira_admixture.validate(config)
-    except moira_config.ConfigError as exc:
-        raise WorkflowError(str(exc))
+if enable_analysis("admixture", moira_admixture):
     ADM_CHROMS = moira_admixture.selected_chromosomes(config)
     ADM_RUNS = moira_admixture.runs(config)
     ADM_KS = list(range(_adm["k_min"], _adm["k_max"] + 1))

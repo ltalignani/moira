@@ -1,0 +1,43 @@
+"""Reading genotypes from a zarr data stage by blocks of sites (memory bounded
+by the block size, not by chromosome length), optionally restricted to a region set."""
+from __future__ import annotations
+
+from collections.abc import Iterator
+from pathlib import Path
+
+import numpy as np
+
+
+def sample_names(root) -> list[str]:
+    return [str(x) for x in root["samples"][:]]
+
+
+def in_regions(pos: np.ndarray, chrom: str, regions: list[dict] | None) -> np.ndarray:
+    """True for positions inside any region of `chrom` (all True without regions)."""
+    if regions is None:
+        return np.ones(len(pos), dtype=bool)
+    keep = np.zeros(len(pos), dtype=bool)
+    for r in regions:
+        if r["chrom"] == chrom:
+            keep |= (pos >= r["start"]) & (pos <= r["end"])
+    return keep
+
+
+def gt_blocks(zarr_path: Path, chrom: str, regions: list[dict] | None,
+              block: int = 50_000) -> Iterator[tuple[np.ndarray, np.ndarray]]:
+    """(positions, GT sites x samples x 2) of the kept sites, block by block."""
+    import zarr
+
+    root = zarr.open(str(zarr_path), mode="r")
+    pos = np.asarray(root["variants/POS"][:])
+    keep = in_regions(pos, chrom, regions)
+    gt_store = root["calldata/GT"]
+    for lo in range(0, len(pos), block):
+        k = keep[lo:lo + block]
+        if k.any():
+            yield pos[lo:lo + block][k], np.asarray(gt_store[lo:lo + block])[k]
+
+
+def open_samples(zarr_path: Path) -> list[str]:
+    import zarr
+    return sample_names(zarr.open(str(zarr_path), mode="r"))

@@ -52,6 +52,20 @@ SCRATCH = Path(config["paths"]["scratch"]) / config["dataset"]["name"]
 
 TARGETS = []
 
+
+def enable_analysis(name, analysis_module):
+    """True when `name` is enabled; then its parameters are checked (stop with
+    the problems listed) and the small-group messages of its policy are shown."""
+    if name not in config["analyses"]:
+        return False
+    try:
+        analysis_module.validate(config)
+    except moira_config.ConfigError as exc:
+        raise WorkflowError(str(exc))
+    for msg in moira_groups.policy_messages(name, GROUPS, config["min_group_size"]):
+        logger.warning(msg)
+    return True
+
 include: "rules/prep.smk"
 include: "rules/figures.smk"
 include: "rules/structure.smk"

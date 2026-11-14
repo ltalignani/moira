@@ -10,13 +10,7 @@ PTT_DIR = RESULTS / "diversity" / "pi_theta_tajima"
 PTT_SCRIPT = Path(workflow.basedir) / "scripts" / "diversity_pi_theta_tajima.py"
 PTT_MASKED = use_mask(config, "pi_theta_tajima")
 
-if "pi_theta_tajima" in config["analyses"]:
-    try:
-        moira_ptt.validate(config)
-    except moira_config.ConfigError as exc:
-        raise WorkflowError(str(exc))
-    for _msg in moira_groups.policy_messages("pi_theta_tajima", GROUPS, config["min_group_size"]):
-        logger.warning(_msg)
+if enable_analysis("pi_theta_tajima", moira_ptt):
     if not PTT_MASKED:
         _denominator = ("the length of region set '" + moira_ptt.settings(config)["region_set"] + "'"
                         if moira_ptt.settings(config).get("region_set") else "chromosome length")
@@ -111,13 +105,7 @@ FST_DIR = RESULTS / "diversity" / "fst"
 FST_SCRIPT = Path(workflow.basedir) / "scripts" / "diversity_fst.py"
 _fst = moira_fst.settings(config)
 
-if "fst" in config["analyses"]:
-    try:
-        moira_fst.validate(config)
-    except moira_config.ConfigError as exc:
-        raise WorkflowError(str(exc))
-    for _msg in moira_groups.policy_messages("fst", GROUPS, config["min_group_size"]):
-        logger.warning(_msg)
+if enable_analysis("fst", moira_fst):
     _policy = moira_groups.group_policy("fst", GROUPS, config["min_group_size"])
     FST_GROUPS = [g for g in GROUPS if _policy[g] != "skip"]
     FST_PAIRS = moira_fst.computed_contrasts(CONTRASTS, FST_GROUPS)
@@ -218,13 +206,7 @@ DBL_SCRIPT = Path(workflow.basedir) / "scripts" / "diversity_doubletons.py"
 _dbl = moira_dbl.settings(config)
 DBL_GROUPS, DBL_CHROMS, DBL_FIGURES = [], [], []
 
-if "doubletons" in config["analyses"]:
-    try:
-        moira_dbl.validate(config)
-    except moira_config.ConfigError as exc:
-        raise WorkflowError(str(exc))
-    for _msg in moira_groups.policy_messages("doubletons", GROUPS, config["min_group_size"]):
-        logger.warning(_msg)
+if enable_analysis("doubletons", moira_dbl):
     _policy = moira_groups.group_policy("doubletons", GROUPS, config["min_group_size"])
     DBL_GROUPS = [g for g in GROUPS if _policy[g] != "skip"]
     if len(DBL_GROUPS) < 2:

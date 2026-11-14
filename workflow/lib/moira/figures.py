@@ -129,6 +129,35 @@ def save_figure(fig, outdir: Path, name: str, data, cfg: dict) -> list[Path]:
     return written
 
 
+# colour-blind-safe sequential colour map for continuous values (heatmaps)
+SEQUENTIAL_CMAP = "viridis"
+
+
+def heatmap(values, groups: list[str], labels: dict[str, str], colorbar_label: str,
+            annotations: list[list[str]] | None = None):
+    """Group x group heatmap (NaN cells left blank); annotations[i][j] is
+    written in cell (i, j). Returns the figure, to be saved with save_figure."""
+    import numpy as np
+
+    m = np.asarray(values, dtype=float)
+    fig, ax = new_figure("single", height_mm=80)
+    im = ax.imshow(m, cmap=SEQUENTIAL_CMAP, vmin=0)
+    top = np.nanmax(m) if np.isfinite(m).any() else 0
+    import matplotlib.pyplot as plt
+    small = plt.rcParams["xtick.labelsize"] - 1
+    for i in range(len(groups)):
+        for j in range(len(groups)):
+            if annotations and annotations[i][j] and not np.isnan(m[i, j]):
+                ax.text(j, i, annotations[i][j], ha="center", va="center", fontsize=small,
+                        color="white" if m[i, j] < top * 0.6 else "black")
+    ax.set_xticks(range(len(groups)))
+    ax.set_xticklabels([labels.get(g, g) for g in groups], rotation=45, ha="right")
+    ax.set_yticks(range(len(groups)))
+    ax.set_yticklabels([labels.get(g, g) for g in groups])
+    fig.colorbar(im, ax=ax, label=colorbar_label, shrink=0.8)
+    return fig, ax
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("cmd", choices=["colors"])

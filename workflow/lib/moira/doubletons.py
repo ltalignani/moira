@@ -24,6 +24,8 @@ from pathlib import Path
 import numpy as np
 
 from . import params
+from .genotypes import gt_blocks, open_samples
+from .mask import read_samples
 from .seeds import derive_seed, global_seed
 
 DEFAULTS = {"profile": "doubletons", "coverage": 0.8, "n_bootstrap": 1000}
@@ -56,7 +58,7 @@ def subsample(cfg: dict, members: dict[str, list[str]]) -> list[tuple[str, str]]
 
 def write_subsample(cfg: dict, samples_tsv: Path, groups: list[str], out: Path) -> None:
     members: dict[str, list[str]] = {}
-    for _v, c, g in (l.split("\t") for l in samples_tsv.read_text().splitlines()[1:] if l):
+    for _v, c, g in read_samples(samples_tsv):
         if g in groups:
             members.setdefault(g, []).append(c)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -76,30 +78,15 @@ def _read_subsample(path: Path) -> list[tuple[str, str]]:
 def shared_counts(cfg: dict, zarr_path: Path, chrom: str, chosen: list[tuple[str, str]],
                   block: int = 50_000) -> np.ndarray:
     """Individuals x individuals counts of shared doubletons on one chromosome."""
-    import zarr
-
     s = settings(cfg)
     regions = (cfg.get("regions") or {}).get(s.get("region_set") or "", None)
-    root = zarr.open(str(zarr_path), mode="r")
-    names = [str(x) for x in root["samples"][:]]
-    col = {n: i for i, n in enumerate(names)}
+    col = {n: i for i, n in enumerate(open_samples(zarr_path))}
     idx = [col[c] for c, _g in chosen]
-    pos = np.asarray(root["variants/POS"][:])
-    keep = np.ones(len(pos), dtype=bool)
-    if regions is not None:
-        keep = np.zeros(len(pos), dtype=bool)
-        for r in regions:
-            if r["chrom"] == chrom:
-                keep |= (pos >= r["start"]) & (pos <= r["end"])
     n = len(idx)
     need = min_called(s["coverage"], n)
     shared = np.zeros((n, n), dtype=np.int64)
-    gt_store = root["calldata/GT"]
-    for lo in range(0, len(pos), block):
-        k = keep[lo:lo + block]
-        if not k.any():
-            continue
-        gt = np.asarray(gt_store[lo:lo + block])[k][:, idx]  # sites x individuals x 2
+    for _pos, gt in gt_blocks(zarr_path, chrom, regions, block):
+        gt = gt[:, idx]  # sites x individuals x 2
         called = (gt >= 0).all(axis=2)  # individuals with both alleles called
         # allele counts over every called allele (a half-called genotype still counts), as in the legacy method
         n_alt, n_ref = (gt == 1).sum(axis=(1, 2)), (gt == 0).sum(axis=(1, 2))
@@ -168,7 +155,7 @@ def gather(cfg: dict, parts: list[Path], subsample_tsv: Path, outdir: Path) -> N
 
 
 def plot(cfg: dict, outdir: Path, colors_tsv: Path, figdir: Path) -> None:
-    from .figures import new_figure, read_colors, save_figure, set_title
+    from .figures import heatmap, read_colors, save_figure, set_title
 
     with open(outdir / "doubletons.tsv", newline="") as fh:
         rows = list(csv.DictReader(fh, delimiter="\t"))
@@ -176,18 +163,8 @@ def plot(cfg: dict, outdir: Path, colors_tsv: Path, figdir: Path) -> None:
     by = {(r["group1"], r["group2"]): r for r in rows}
     labels = {g: v["label"] for g, v in read_colors(colors_tsv).items()}
     m = np.array([[float(by[(a, b)]["mean_shared"] or "nan") for b in groups] for a in groups])
-    fig, ax = new_figure("single", height_mm=80)
-    im = ax.imshow(m, cmap="viridis", vmin=0)
-    for i in range(len(groups)):
-        for j in range(len(groups)):
-            if not np.isnan(m[i, j]):
-                ax.text(j, i, f"{m[i, j]:.1f}", ha="center", va="center", fontsize=5,
-                        color="white" if m[i, j] < np.nanmax(m) * 0.6 else "black")
-    ax.set_xticks(range(len(groups)))
-    ax.set_xticklabels([labels.get(g, g) for g in groups], rotation=45, ha="right")
-    ax.set_yticks(range(len(groups)))
-    ax.set_yticklabels([labels.get(g, g) for g in groups])
-    fig.colorbar(im, ax=ax, label="Shared doubletons per pair of individuals", shrink=0.8)
+    notes = [[f"{m[i, j]:.1f}" for j in range(len(groups))] for i in range(len(groups))]
+    fig, ax = heatmap(m, groups, labels, "Shared doubletons per pair of individuals", notes)
     set_title(ax, "Doubleton sharing", cfg)
     save_figure(fig, figdir, "doubletons_heatmap",
                 {"group1": [r["group1"] for r in rows], "group2": [r["group2"] for r in rows],
