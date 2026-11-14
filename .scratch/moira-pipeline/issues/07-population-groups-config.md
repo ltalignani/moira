@@ -13,7 +13,7 @@ Which population groups exist (Daiguene, Mayos, Gado-Badzere/Zembe, CMgam, other
 ## Comments
 
 Resolution (grilling with the user, 2026-11-13):
-- Moira is generic: any population type and any species (Anopheles with inversions, Aedes without, porpoise...). Dataset-specific names (Gado_Zembe, Cameroon labels, the 250-sample filter) are dataset config, not pipeline logic.
+- Moira is generic: any population type and any species (Anopheles with inversions, Aedes without, porpoise...). Dataset-specific names (Gado_Zembe, dataset-specific labels, the 250-sample filter) are dataset config, not pipeline logic.
 - Groups come from a user-supplied tab-separated sample metadata table in the format of samples.meta.txt. The only required column is the sample identifier, named `code` (replaces `ox_code`); it must match the sample names in the VCF. Everything else (population, location, coordinates, sex, ecology label...) is optional.
 - The grouping column is a config parameter; groups are the distinct values of that column. An optional exclusion list in the dataset config (e.g. relatedness filter) removes samples before any analysis.
 - Contrasts: all possible pairs of groups, always. (An explicit restriction was proposed as optional; the user answered "toutes les paires possibles".)
