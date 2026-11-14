@@ -84,7 +84,7 @@ def test_best_replicate_q_matrix_per_k(adm):
 def test_figures(adm):
     cfg, _p = adm
     figs = adm_dir(cfg) / "figures"
-    names = ["admixture_cv_error", *(f"admixture_q_K{k}" for k in (1, 2, 3))]
+    names = ["admixture_cv_error", "admixture_cv_delta", *(f"admixture_q_K{k}" for k in (1, 2, 3))]
     for n in names:
         for ext in ("png", "csv"):
             assert (figs / f"{n}.{ext}").stat().st_size > 0, n
@@ -124,4 +124,13 @@ def test_gather_requires_a_minimum_fraction_of_successful_runs(run_snakemake, sy
     assert res.returncode == 0, res.stdout + res.stderr
     rows = table(adm_dir(cfg) / "admixture_cv.tsv")
     assert sum(r["status"] == "failed" for r in rows) == 6
+
+
+def test_a_failed_run_is_retried_before_being_recorded_as_failed(run_snakemake, synthetic, tmp_path, monkeypatch):
+    monkeypatch.setenv("FAKE_ADMIXTURE_FAIL_K", "2")
+    cfg, p = make_cfg(tmp_path, synthetic, min_success_fraction=0.5, retries=2, subsets=1, replicates=1)
+    res = run_snakemake(p)
+    assert res.returncode == 0, res.stdout + res.stderr
+    out = res.stdout + res.stderr
+    assert out.count("Trying to restart job") == 2  # K=2 attempted 3 times, then recorded as failed
     assert table(adm_dir(cfg) / "admixture_Q_K2.tsv") == []  # no successful run for K=2

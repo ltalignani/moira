@@ -2,7 +2,7 @@
 """Stand-in for the ADMIXTURE binary in tests (the real one is osx-64 only).
 
 Same command line and output files as ADMIXTURE 1.3:
-  admixture [--cv] [-s SEED] [-jN] FILE.bed K
+  admixture [-s SEED] [-jN] [--cv] FILE.bed K
 writes FILE.K.Q and FILE.K.P in the working directory and prints the
 log-likelihood and, with --cv, "CV error (K=k): x". Results are deterministic
 in (seed, K, input SNPs). FAKE_ADMIXTURE_FAIL_K=k makes every run with that K fail.
@@ -23,11 +23,12 @@ rest = []
 i = 0
 while i < len(args):
     a = args[i]
-    if a == "-s":
+    if a == "-s":  # ADMIXTURE takes the seed as a separate argument
         seed = int(args[i + 1]); i += 2; continue
-    if a.startswith("-s") and a[2:].isdigit():
-        seed = int(a[2:])
-    elif not a.startswith("-"):
+    if a.startswith("-s"):
+        print(f"Error: unrecognized option {a}", file=sys.stderr)
+        sys.exit(1)
+    if not a.startswith("-"):
         rest.append(a)
     i += 1
 bed, k = Path(rest[0]), int(rest[1])

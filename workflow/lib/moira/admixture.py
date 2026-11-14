@@ -23,7 +23,7 @@ from .config import ConfigError
 from .seeds import derive_seed, global_seed
 
 DEFAULTS = {"profile": "admixture", "subsets": 10, "subset_size": 100_000, "replicates": 10,
-            "k_min": 1, "k_max": 5, "min_success_fraction": 0.9}
+            "k_min": 1, "k_max": 5, "min_success_fraction": 0.9, "retries": 5}
 
 
 def settings(cfg: dict) -> dict:
@@ -40,6 +40,8 @@ def validate(cfg: dict) -> None:
     for key in ("subsets", "subset_size", "replicates", "k_min", "k_max"):
         if not isinstance(s[key], int) or isinstance(s[key], bool) or s[key] < 1:
             problems.append(f"params.admixture.{key}: must be a positive integer (got {s[key]!r})")
+    if not isinstance(s["retries"], int) or isinstance(s["retries"], bool) or s["retries"] < 0:
+        problems.append(f"params.admixture.retries: must be an integer >= 0 (got {s['retries']!r})")
     if not problems and s["k_min"] > s["k_max"]:
         problems.append(f"params.admixture: k_min ({s['k_min']}) is larger than k_max ({s['k_max']})")
     f = s["min_success_fraction"]
@@ -70,8 +72,9 @@ def _q(x) -> str:
     return shlex.quote(str(x))
 
 
-def _unplace(bim: Path) -> None:
-    """ADMIXTURE only accepts integer chromosome codes: mark every SNP unplaced (0)."""
+def _set_unplaced_chromosomes(bim: Path) -> None:
+    """ADMIXTURE rejects non-integer chromosome codes (chr1, 2L...) in the .bim:
+    mark every SNP as unplaced (code 0). Positions and SNP ids (chrom:pos) are kept."""
     lines = bim.read_text().splitlines()
     bim.write_text("".join("0\t" + l.split("\t", 1)[1] + "\n" for l in lines))
 
@@ -91,7 +94,7 @@ def prepare(cfg: dict, bcfs: list[Path], prefix: Path) -> None:
     _sh(f"bcftools concat -a {regions}-Ob -o {_q(prefix)}.tmp.bcf {concat} && "
         f"plink2 --bcf {_q(prefix)}.tmp.bcf --allow-extra-chr --set-all-var-ids '@:#' "
         f"--make-bed --out {_q(prefix)} > /dev/null && rm {_q(prefix)}.tmp.bcf")
-    _unplace(prefix.with_suffix(".bim"))
+    _set_unplaced_chromosomes(prefix.with_suffix(".bim"))
     n = len(prefix.with_suffix(".bim").read_text().splitlines())
     if n < s["subset_size"]:
         print(f"WARNING: admixture: {n} SNPs available, fewer than subset_size "
@@ -121,12 +124,14 @@ LL_RE = re.compile(r"^Loglikelihood:\s*([0-9.eE+-]+)", re.M)
 
 def run(binary: Path, bed: Path, k: int, seed: int, threads: int, outdir: Path, last_attempt: bool) -> int:
     outdir.mkdir(parents=True, exist_ok=True)
-    proc = subprocess.run([str(binary), "--cv", f"-s{seed}", f"-j{threads}", str(bed.resolve()), str(k)],
+    # same form as the ADMIXTURE manual and the legacy runs: admixture -s SEED -jN --cv FILE.bed K
+    proc = subprocess.run([str(binary), "-s", str(seed), f"-j{threads}", "--cv", str(bed.resolve()), str(k)],
                           cwd=outdir, capture_output=True, text=True)
     (outdir / "admixture.log").write_text(proc.stdout + proc.stderr)
     status = {"seed": seed, "K": k, "status": "ok", "cv_error": None, "loglikelihood": None}
     q = outdir / f"{bed.stem}.{k}.Q"
-    cv, ll = CV_RE.search(proc.stdout), LL_RE.findall(proc.stdout)
+    output = proc.stdout + "\n" + proc.stderr
+    cv, ll = CV_RE.search(output), LL_RE.findall(output)
     if proc.returncode != 0 or not q.exists() or cv is None:
         if not last_attempt:  # let Snakemake retry (with more memory)
             print(proc.stdout + proc.stderr, file=sys.stderr)
@@ -205,6 +210,20 @@ def plot(cfg: dict, outdir: Path, colors_tsv: Path, figdir: Path) -> None:
     save_figure(fig, figdir, "admixture_cv_error",
                 {"K": [r["K"] for r in cv], "subset": [r["subset"] for r in cv],
                  "replicate": [r["replicate"] for r in cv], "cv_error": [r["cv_error"] for r in cv]}, cfg)
+
+    # change of the mean cross-validation error from the previous K
+    means = {k: float(np.mean(d)) for k, d in zip(ks, data) if d}
+    pairs = [(k, means[k] - means[k - 1]) for k in ks if k in means and k - 1 in means]
+    fig, ax = new_figure("single", height_mm=60)
+    if pairs:
+        ax.bar([k for k, _d in pairs], [d for _k, d in pairs], color="#555555")
+        ax.axhline(0, color="#000000", linewidth=0.6)
+    ax.set_xticks(ks)
+    ax.set_xlabel("K")
+    ax.set_ylabel("Change in mean CV error from K-1")
+    set_title(ax, "ADMIXTURE cross-validation error change", cfg)
+    save_figure(fig, figdir, "admixture_cv_delta",
+                {"K": [k for k, _d in pairs], "delta_mean_cv_error": [d for _k, d in pairs]}, cfg)
 
     labels = {g: v["label"] for g, v in read_colors(colors_tsv).items()}
     for k in ks:

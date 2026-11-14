@@ -214,8 +214,10 @@ ADM_DIR = RESULTS / "structure" / "admixture"
 ADM_WORK = SCRATCH / "admixture"
 ADM_SCRIPT = Path(workflow.basedir) / "scripts" / "structure_admixture.py"
 _adm = moira_admixture.settings(config)
-# a run that still fails on its last attempt is recorded as failed instead of stopping the gather
-ADM_MAX_ATTEMPTS = getattr(getattr(workflow, "execution_settings", None), "retries", 0) + 1
+# Each run is retried (memory grows per attempt); a run that still fails on its last
+# attempt is recorded as failed instead of stopping the gather step. The retry count
+# is set on the rule so the run knows which attempt is its last.
+ADM_RETRIES = _adm["retries"]
 
 if "admixture" in config["analyses"]:
     try:
@@ -226,7 +228,7 @@ if "admixture" in config["analyses"]:
     ADM_RUNS = moira_admixture.runs(config)
     ADM_KS = list(range(_adm["k_min"], _adm["k_max"] + 1))
     ADM_FIGURES = [ADM_DIR / "figures" / f"{n}.{e}" for e in _FIG_FORMATS
-                   for n in ["admixture_cv_error", *(f"admixture_q_K{k}" for k in ADM_KS)]]
+                   for n in ["admixture_cv_error", "admixture_cv_delta", *(f"admixture_q_K{k}" for k in ADM_KS)]]
     TARGETS += [ADM_DIR / "admixture_cv.tsv", *ADM_FIGURES]
 else:
     ADM_CHROMS, ADM_RUNS, ADM_KS, ADM_FIGURES = [], [], [], []
@@ -293,13 +295,14 @@ rule structure_admixture_run:
         binary=(config.get("tools") or {}).get("admixture", ""),
         bed=lambda wc: ADM_WORK / "subsets" / f"F{wc.subset}.bed",
         outdir=lambda wc: ADM_DIR / "runs" / f"F{wc.subset}" / f"K{wc.k}" / f"r{wc.replicate}",
-        max_attempts=ADM_MAX_ATTEMPTS,
+        max_attempts=ADM_RETRIES + 1,
     wildcard_constraints:
         subset=r"\d+",
         k=r"\d+",
         replicate=r"\d+",
     log:
         RESULTS / "logs" / "structure_admixture_run" / "F{subset}_K{k}_r{replicate}.log",
+    retries: ADM_RETRIES
     conda:
         "../envs/python-popgen.yaml"
     threads: 4

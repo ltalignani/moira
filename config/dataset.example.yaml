@@ -31,6 +31,7 @@ analyses: []        # e.g. [pca, localpca, fst, gone2]
 #     k_min: 1
 #     k_max: 5
 #     min_success_fraction: 0.9   # share of runs that must succeed for the gather step
+#     retries: 5            # attempts after a failed run (memory grows per attempt)
 #     chromosomes: []       # default: all autosomes
 #     region_set: null      # name of a set in `regions` to restrict the SNPs
 seed: 42
