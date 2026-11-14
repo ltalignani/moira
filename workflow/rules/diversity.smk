@@ -1,4 +1,4 @@
-# Diversity: pi, Watterson theta and Tajima's D (more analyses follow in later tickets).
+# Diversity: pi, Watterson theta, Tajima's D and Fst (more analyses follow in later tickets).
 # Uses _FIG_FORMATS from structure.smk, included before this file.
 from moira import pi_theta_tajima as moira_ptt
 import shlex
@@ -101,3 +101,110 @@ rule diversity_pi_theta_tajima_figures:
     shell:
         "python {params.script:q} plot --config-json {params.cfg:q} --tables {input.tables:q} "
         "--groups {params.groups:q} --colors {input.colors:q} --figdir {params.figdir:q} 2> {log:q}"
+
+
+# ---- Fst (Hudson, block jackknife) --------------------------------------------------------------
+from moira import fst as moira_fst
+
+FST_DIR = RESULTS / "diversity" / "fst"
+FST_SCRIPT = Path(workflow.basedir) / "scripts" / "diversity_fst.py"
+_fst = moira_fst.settings(config)
+
+if "fst" in config["analyses"]:
+    try:
+        moira_fst.validate(config)
+    except moira_config.ConfigError as exc:
+        raise WorkflowError(str(exc))
+    for _msg in moira_groups.policy_messages("fst", GROUPS, config["min_group_size"]):
+        logger.warning(_msg)
+    _policy = moira_groups.group_policy("fst", GROUPS, config["min_group_size"])
+    FST_GROUPS = [g for g in GROUPS if _policy[g] != "skip"]
+    FST_PAIRS = moira_fst.pairs(FST_GROUPS)
+    FST_CHROMS = moira_fst.selected_chromosomes(config)
+    if not FST_PAIRS:
+        logger.warning("fst: fewer than 2 groups reach the minimum group size; no Fst computed")
+else:
+    FST_GROUPS, FST_PAIRS, FST_CHROMS = [], [], []
+FST_FIGURES = [FST_DIR / "figures" / f"fst_heatmap.{e}" for e in _FIG_FORMATS] if FST_PAIRS else []
+if FST_PAIRS:
+    TARGETS += [FST_DIR / "fst.tsv", *FST_FIGURES]
+
+
+rule diversity_fst_compute:
+    input:
+        zarr=expand(STAGES / "profile" / _fst["profile"] / "{chrom}.zarr", chrom=FST_CHROMS),
+        samples=CHECK_DIR / "samples.tsv",
+    output:
+        FST_DIR / "pairs" / "{group1}_vs_{group2}.tsv",
+    params:
+        cfg=cfg_json("params", "regions"),
+        script=FST_SCRIPT,
+        chroms=FST_CHROMS,
+    wildcard_constraints:
+        group1="|".join(GROUPS),
+        group2="|".join(GROUPS),
+    log:
+        RESULTS / "logs" / "diversity_fst_compute" / "{group1}_vs_{group2}.log",
+    conda:
+        "../envs/python-popgen.yaml"
+    threads: 1
+    resources:
+        mem_mb=lambda wc, attempt: 8000 * attempt,
+    benchmark:
+        RESULTS / "benchmarks" / "diversity_fst_compute" / "{group1}_vs_{group2}.tsv"
+    shell:
+        "python {params.script:q} compute --config-json {params.cfg:q} --zarrs {input.zarr:q} "
+        "--chroms {params.chroms} --samples {input.samples:q} --group1 {wildcards.group1:q} "
+        "--group2 {wildcards.group2:q} --out {output:q} 2> {log:q}"
+
+
+rule diversity_fst_gather:
+    input:
+        [FST_DIR / "pairs" / f"{a}_vs_{b}.tsv" for a, b in FST_PAIRS],
+    output:
+        fst=FST_DIR / "fst.tsv",
+        se=FST_DIR / "fst_se.tsv",
+        z=FST_DIR / "fst_zscore.tsv",
+        pairs=FST_DIR / "fst_pairs.tsv",
+    params:
+        script=FST_SCRIPT,
+        groups=FST_GROUPS,
+        outdir=FST_DIR,
+    log:
+        RESULTS / "logs" / "diversity_fst_gather.log",
+    conda:
+        "../envs/python-popgen.yaml"
+    threads: 1
+    resources:
+        mem_mb=lambda wc, attempt: 1000 * attempt,
+    benchmark:
+        RESULTS / "benchmarks" / "diversity_fst_gather.tsv"
+    shell:
+        "python {params.script:q} gather --parts {input:q} --groups {params.groups:q} "
+        "--outdir {params.outdir:q} 2> {log:q}"
+
+
+rule diversity_fst_figures:
+    input:
+        fst=FST_DIR / "fst.tsv",
+        z=FST_DIR / "fst_zscore.tsv",
+        colors=FIG_DIR / "colors.tsv",
+    output:
+        FST_FIGURES,
+    params:
+        cfg=cfg_json("figures"),
+        script=FST_SCRIPT,
+        outdir=FST_DIR,
+        figdir=FST_DIR / "figures",
+    log:
+        RESULTS / "logs" / "diversity_fst_figures.log",
+    conda:
+        "../envs/python-popgen.yaml"
+    threads: 1
+    resources:
+        mem_mb=lambda wc, attempt: 2000 * attempt,
+    benchmark:
+        RESULTS / "benchmarks" / "diversity_fst_figures.tsv"
+    shell:
+        "python {params.script:q} plot --config-json {params.cfg:q} --outdir {params.outdir:q} "
+        "--colors {input.colors:q} --figdir {params.figdir:q} 2> {log:q}"

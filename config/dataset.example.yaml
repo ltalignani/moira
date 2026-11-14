@@ -34,6 +34,10 @@ analyses: []        # e.g. [pca, localpca, fst, gone2]
 #     retries: 5            # attempts after a failed run (memory grows per attempt)
 #     chromosomes: []       # default: all autosomes
 #     region_set: null      # name of a set in `regions` to restrict the SNPs
+#   fst:                  # Hudson Fst, block-jackknife SE; groups under min_group_size skipped
+#     block_variants: 10000
+#     chromosomes: []       # default: all autosomes
+#     region_set: null      # e.g. the inversion-free regions
 #   pi_theta_tajima:
 #     window_bp: 20000      # callable bases per window (genomic bases if use_mask is false)
 #     use_mask: true        # false: no callable mask, chromosome length is the denominator
