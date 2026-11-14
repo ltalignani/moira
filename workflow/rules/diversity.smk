@@ -36,7 +36,7 @@ rule diversity_pi_theta_tajima_compute:
     output:
         PTT_DIR / "chromosomes" / "{group}" / "{chrom}.tsv",
     params:
-        cfg=cfg_json("params", "regions", "input"),
+        cfg=cfg_json("params", "regions", "input", analysis="pi_theta_tajima"),
         script=PTT_SCRIPT,
         mask=lambda wc, input: f"--mask {shlex.quote(str(input.mask[0]))}" if input.mask else "",
     log:
@@ -126,7 +126,7 @@ rule diversity_fst_compute:
     output:
         FST_DIR / "pairs" / "{contrast}.tsv",
     params:
-        cfg=cfg_json("params", "regions"),
+        cfg=cfg_json("params", "regions", analysis="fst"),
         script=FST_SCRIPT,
         chroms=FST_CHROMS,
     wildcard_constraints:
@@ -248,7 +248,7 @@ rule diversity_doubletons_compute:
     output:
         temp(SCRATCH / "doubletons" / "{chrom}.shared.npy"),
     params:
-        cfg=cfg_json("params", "regions"),
+        cfg=cfg_json("params", "regions", analysis="doubletons"),
         script=DBL_SCRIPT,
     log:
         RESULTS / "logs" / "diversity_doubletons_compute" / "{chrom}.log",
@@ -271,7 +271,7 @@ rule diversity_doubletons_gather:
     output:
         DBL_DIR / "doubletons.tsv",
     params:
-        cfg=cfg_json("params", "seed"),
+        cfg=cfg_json("params", "seed", analysis="doubletons"),
         script=DBL_SCRIPT,
         outdir=DBL_DIR,
     log:
@@ -356,7 +356,7 @@ rule diversity_roh_sample:
         roh=ROH_DIR / "samples" / "{sample}.roh.tsv",
         froh=ROH_DIR / "samples" / "{sample}.froh.tsv",
     params:
-        cfg=cfg_json("params", "regions", "input"),
+        cfg=cfg_json("params", "regions", "input", analysis="roh"),
         script=ROH_SCRIPT,
         chroms=ROH_CHROMS,
         masks=lambda wc, input: " ".join(shlex.quote(str(m)) for m in input.mask),
@@ -462,7 +462,7 @@ rule diversity_ld_decay_compute:
     output:
         LD_DIR / "curves" / "{group}" / "{chrom}.tsv",
     params:
-        cfg=cfg_json("params", "regions", "input", "seed"),
+        cfg=cfg_json("params", "regions", "input", "seed", analysis="ld_decay"),
         script=LD_SCRIPT,
         mask=lambda wc, input: f"--mask {shlex.quote(str(input.mask[0]))}" if input.mask else "",
     log:
@@ -502,7 +502,8 @@ rule diversity_ld_decay_gather:
 
 rule diversity_ld_decay_figures:
     input:
-        LD_DIR / "ld_decay.tsv",
+        table=LD_DIR / "ld_decay.tsv",
+        colors=FIG_DIR / "colors.tsv",
     output:
         LD_FIGURES,
     params:
@@ -521,5 +522,6 @@ rule diversity_ld_decay_figures:
     benchmark:
         RESULTS / "benchmarks" / "diversity_ld_decay_figures.tsv"
     shell:
-        "python {params.script:q} plot --config-json {params.cfg:q} --table {input:q} "
-        "--groups {params.groups:q} --chroms {params.chroms} --figdir {params.figdir:q} 2> {log:q}"
+        "python {params.script:q} plot --config-json {params.cfg:q} --table {input.table:q} "
+        "--groups {params.groups:q} --chroms {params.chroms} --colors {input.colors:q} "
+        "--figdir {params.figdir:q} 2> {log:q}"

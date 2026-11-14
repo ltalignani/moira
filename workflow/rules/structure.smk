@@ -26,7 +26,7 @@ rule structure_pca_run:
         loadings=PCA_DIR / "pca_loadings.tsv",
         variance=PCA_DIR / "pca_variance.tsv",
     params:
-        cfg=cfg_json("params", "regions", "genome", "input"),
+        cfg=cfg_json("params", "regions", "genome", "input", analysis="pca"),
         chroms=PCA_CHROMS,
         script=PCA_SCRIPT,
         outdir=PCA_DIR,
@@ -229,7 +229,7 @@ rule structure_admixture_prepare:
     output:
         multiext(str(ADM_WORK / "all"), ".bed", ".bim", ".fam"),
     params:
-        cfg=cfg_json("params", "regions", "genome"),
+        cfg=cfg_json("params", "regions", "genome", analysis="admixture"),
         script=ADM_SCRIPT,
         prefix=ADM_WORK / "all",
     log:
@@ -252,7 +252,7 @@ rule structure_admixture_subset:
     output:
         multiext(str(ADM_WORK / "subsets" / "F{subset}"), ".bed", ".bim", ".fam"),
     params:
-        cfg=cfg_json("params", "seed"),
+        cfg=cfg_json("params", "seed", analysis="admixture"),
         script=ADM_SCRIPT,
         prefix=ADM_WORK / "all",
         out=lambda wc: ADM_WORK / "subsets" / f"F{wc.subset}",
@@ -314,7 +314,7 @@ rule structure_admixture_gather:
         cv=ADM_DIR / "admixture_cv.tsv",
         q=[ADM_DIR / f"admixture_Q_K{k}.tsv" for k in ADM_KS],
     params:
-        cfg=cfg_json("params"),
+        cfg=cfg_json("params", analysis="admixture"),
         script=ADM_SCRIPT,
         rundir=ADM_DIR / "runs",
         outdir=ADM_DIR,
@@ -340,7 +340,7 @@ rule structure_admixture_figures:
     output:
         ADM_FIGURES,
     params:
-        cfg=cfg_json("params", "figures"),
+        cfg=cfg_json("params", "figures", analysis="admixture"),
         script=ADM_SCRIPT,
         outdir=ADM_DIR,
         figdir=ADM_DIR / "figures",

@@ -17,6 +17,12 @@ why, and how the two are compared instead of numerically.
 ## roh-missing-genotypes
 **What:** a sample's missing genotypes are inaccessible to the ROH model instead of being read as homozygous. **Why:** the legacy call let missing data look like long homozygous stretches. **Compare:** per-sample FROH correlation; Moira expected lower where missingness is high.
 
+## ld-permutation
+**What:** the LD decay baseline shuffles the individuals of each SNP of a copied window with a derived seed. **Why:** the legacy np.roll(row, j) on a view kept linkage between SNPs whose ranks differ by a multiple of the group size (groups under 30 individuals) and modified the genotypes reused by later baseline windows. **Compare:** curve shape (class B envelope); Moira's baseline is expected lower in small groups.
+
+## ld-missing-genotypes
+**What:** each LD pair is computed on the individuals genotyped at both SNPs. **Why:** the legacy Rogers-Huff call read missing genotypes (-1) as allele counts. **Compare:** curve shape; differences grow with missingness.
+
 ## shared-baypass-covariance
 **What:** one covariance matrix (Omega) estimated once on a thinned genome-wide set and reused per chromosome. **Why:** per-chromosome matrices were dominated by an inversion. **Compare:** correlation of contrast statistics.
 

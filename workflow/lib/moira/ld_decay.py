@@ -7,10 +7,12 @@ frequency >= 0.10 over all samples), restricted to the group's callable mask
 `min_maf` (strict) within the group. For each window size, `n_reps` windows of
 consecutive SNPs start at random; every `window_step`-th SNP (step = size //
 `window_points`) is kept and Rogers-Huff r^2 is computed between all pairs,
-with their distances. The baseline is the mean r^2 of `baseline_reps` windows
-of `baseline_window` SNPs whose genotypes are shifted per SNP (np.roll),
-which breaks linkage. Distances are binned in `n_bins` log-spaced bins from
-10 bp to the largest distance; the curve is the binned mean r^2 minus the baseline.
+with their distances, each pair on the individuals genotyped at both SNPs
+(register: ld-missing-genotypes). The baseline is the mean r^2 of
+`baseline_reps` windows of `baseline_window` SNPs whose individuals are
+shuffled per SNP, which breaks linkage (register: ld-permutation). Distances
+are binned between `n_bins` log-spaced edges (n_bins - 1 bins) from 10 bp to
+the largest distance; the curve is the binned mean r^2 minus the baseline.
 """
 from __future__ import annotations
 
@@ -57,12 +59,28 @@ def validate(cfg: dict) -> None:
 
 
 # ---- sampling --------------------------------------------------------------------------------
+def pair_r2(gn: np.ndarray) -> np.ndarray:
+    """Squared correlation of alternate allele counts (Rogers-Huff r^2) between
+    every pair of SNPs (condensed order), each pair using only the individuals
+    genotyped at both SNPs (-1 = missing)."""
+    valid = (gn >= 0).astype(float)
+    x = np.where(gn >= 0, gn, 0).astype(float)
+    n = valid @ valid.T
+    sx, sy = x @ valid.T, valid @ x.T
+    sxy = x @ x.T
+    sxx, syy = (x * x) @ valid.T, valid @ (x * x).T
+    with np.errstate(invalid="ignore", divide="ignore"):
+        r = (n * sxy - sx * sy) / np.sqrt((n * sxx - sx ** 2) * (n * syy - sy ** 2))
+    i, k = np.triu_indices(len(gn), 1)
+    return r[i, k] ** 2
+
+
 def collect_ld(pos: np.ndarray, gn: np.ndarray, n_rep: int, window_size: int, window_step: int,
                rng: np.random.Generator, permute: bool = False) -> tuple[np.ndarray, np.ndarray]:
     """Distances and r^2 of all SNP pairs in `n_rep` random windows (legacy
-    collect_ld_distance: start drawn in [0, n - window_size))."""
-    import allel2
-
+    collect_ld_distance: start drawn in [0, n - window_size)). With `permute`,
+    the individuals of each SNP of a (copied) window are shuffled independently,
+    which breaks linkage whatever the group size (register: ld-permutation)."""
     if pos.shape[0] <= window_size:
         print(f"WARNING: ld_decay: {pos.shape[0]} SNPs, not more than the window size {window_size}; "
               "window size skipped", file=sys.stderr)
@@ -74,10 +92,10 @@ def collect_ld(pos: np.ndarray, gn: np.ndarray, n_rep: int, window_size: int, wi
         gnr = np.array(gn[start:start + window_size:window_step])
         if permute:
             for j in range(len(gnr)):
-                gnr[j] = np.roll(gnr[j], j)
+                gnr[j] = rng.permutation(gnr[j])
         i, k = np.triu_indices(len(posr), 1)
         dist.append(posr[k] - posr[i])
-        r2.append(allel2.rogers_huff_r(gnr) ** 2)
+        r2.append(pair_r2(gnr))
     return np.concatenate(dist), np.concatenate(r2)
 
 
@@ -171,25 +189,29 @@ def gather(parts: list[Path], out: Path) -> None:
                 fh.write(line + "\n")
 
 
-def plot(cfg: dict, table: Path, groups: list[str], chroms: list[str], figdir: Path) -> None:
-    from .figures import OKABE_ITO, new_figure, save_figure, set_title
+LINESTYLES = ["-", "--", ":", "-."]
 
+
+def plot(cfg: dict, table: Path, groups: list[str], chroms: list[str], colors_tsv: Path, figdir: Path) -> None:
+    from .figures import new_figure, read_colors, save_figure, set_title
+
+    colors = read_colors(colors_tsv)
     with open(table, newline="") as fh:
         rows = [r for r in csv.DictReader(fh, delimiter="\t") if r["ld"]]
     for g in groups:
         mine = [r for r in rows if r["group"] == g]
         fig, ax = new_figure("single", height_mm=60)
-        for i, c in enumerate(chroms):
+        for i, c in enumerate(chroms):  # the group's colour, one line style per chromosome
             pts = [r for r in mine if r["chrom"] == c]
             if pts:
                 ax.plot([float(r["distance"]) for r in pts], [float(r["ld"]) for r in pts],
-                        color=OKABE_ITO[i % len(OKABE_ITO)], label=c)
+                        color=colors[g]["color"], linestyle=LINESTYLES[i % len(LINESTYLES)], label=c)
         ax.set_xscale("log")
         ax.set_xlabel("Distance (bp)")
         ax.set_ylabel("r$^2$ minus permutation baseline")
         if mine:
-            ax.legend(frameon=False, loc="best")
-        set_title(ax, f"LD decay, {g}", cfg)
+            ax.legend(frameon=False, loc="best", title=colors[g]["label"])
+        set_title(ax, f"LD decay, {colors[g]['label']}", cfg)
         save_figure(fig, figdir, f"ld_decay_{g}",
                     {"chrom": [r["chrom"] for r in mine], "distance": [r["distance"] for r in mine],
                      "ld": [r["ld"] for r in mine]}, cfg)
@@ -214,6 +236,7 @@ def main(argv=None) -> int:
     p.add_argument("--table", required=True, type=Path)
     p.add_argument("--groups", nargs="+", required=True)
     p.add_argument("--chroms", nargs="+", required=True)
+    p.add_argument("--colors", required=True, type=Path)
     p.add_argument("--figdir", required=True, type=Path)
     a = ap.parse_args(argv)
     if a.cmd == "compute":
@@ -221,5 +244,5 @@ def main(argv=None) -> int:
     elif a.cmd == "gather":
         gather(a.parts, a.out)
     else:
-        plot(json.loads(a.config_json), a.table, a.groups, a.chroms, a.figdir)
+        plot(json.loads(a.config_json), a.table, a.groups, a.chroms, a.colors, a.figdir)
     return 0

@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 import yaml
 
-from moira.ld_decay import collect_ld
+from moira.ld_decay import collect_ld, pair_r2
 
 # the synthetic chromosomes hold a few hundred common SNPs: small windows, few bins
 PARAMS = {"window_sizes": [10, 20, 40], "n_reps": [200, 100, 50], "window_points": 10,
@@ -42,6 +42,37 @@ def test_windows_follow_the_seed():
     b = collect_ld(pos, gn, 20, 10, 1, np.random.default_rng(9))
     c = collect_ld(pos, gn, 20, 10, 1, np.random.default_rng(10))
     assert (a[0] == b[0]).all() and not (a[0].shape == c[0].shape and (a[0] == c[0]).all())
+
+
+def test_r2_equals_rogers_huff_without_missing_data():
+    import allel2
+    rng = np.random.default_rng(2)
+    gn = rng.integers(0, 3, size=(12, 25)).astype("i1")
+    assert np.allclose(pair_r2(gn), allel2.rogers_huff_r(gn) ** 2)
+
+
+def test_missing_genotypes_are_left_out_pair_by_pair():
+    rng = np.random.default_rng(4)
+    gn = rng.integers(0, 3, size=(3, 30)).astype("i1")
+    holed = gn.copy()
+    holed[0, 5] = -1
+    keep = np.arange(30) != 5
+    expected = np.corrcoef(gn[0, keep], gn[1, keep])[0, 1] ** 2
+    r2 = pair_r2(holed)  # condensed order: (0,1), (0,2), (1,2)
+    assert r2[0] == pytest.approx(expected) and r2[2] == pytest.approx(pair_r2(gn)[2])
+
+
+def test_permutation_breaks_linkage_even_in_small_groups():
+    rng = np.random.default_rng(6)
+    base = rng.integers(0, 3, size=8).astype("i1")  # 8 individuals, the default minimum group size
+    gn = np.tile(base, (31, 1))
+    pos = np.arange(31) * 100 + 1
+    dist, r2 = collect_ld(pos, gn, n_rep=50, window_size=30, window_step=1, rng=np.random.default_rng(1),
+                          permute=True)
+    # shifting row j by j individuals (legacy) left SNPs 8 ranks apart identical (r2 = 1)
+    eight_apart = (dist // 100) % 8 == 0
+    assert np.mean(np.isclose(r2[eight_apart], 1)) < 0.5
+    assert np.nanmean(r2) == pytest.approx(1 / 7, abs=0.05)  # independent shuffles of 8 individuals
 
 
 # ---- through the workflow ----------------------------------------------------------------------

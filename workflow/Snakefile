@@ -41,9 +41,13 @@ if config["input"]["vcf"].get("sites") == "variants" and not config["input"].get
     logger.warning("VCF holds variants only and input.external_mask is not set: callable length "
                    "falls back to chromosome length (diversity statistics will be less trustworthy)")
 
-def cfg_json(*keys):
-    """JSON of only the config entries a rule uses, so unrelated config edits do not rerun it."""
-    return json.dumps({k: config[k] for k in keys if k in config}, sort_keys=True)
+def cfg_json(*keys, analysis=None):
+    """JSON of only the config entries a rule uses, so unrelated config edits do not
+    rerun it; with `analysis`, "params" carries only that analysis' parameters."""
+    out = {k: config[k] for k in keys if k in config}
+    if analysis is not None and "params" in out:
+        out["params"] = {analysis: (config.get("params") or {}).get(analysis) or {}}
+    return json.dumps(out, sort_keys=True)
 
 
 RESULTS = Path(config["paths"]["results"]) / config["dataset"]["name"]
