@@ -1,5 +1,6 @@
 # Preparation: input check (groups, contrasts, samples) and, in later rules,
 # data stages and the callable-site mask.
+import re
 
 CHECK_DIR = RESULTS / "prep" / "input_check"
 
@@ -118,8 +119,8 @@ def group_mask(wildcards):
 
 
 wildcard_constraints:
-    chrom="|".join(CHROMS),
-    group="|".join(GROUPS),
+    chrom="|".join(re.escape(c) for c in CHROMS),
+    group="|".join(re.escape(g) for g in GROUPS),
     masking="masked|unmasked",
     kind="biallelic|multiallelic",
 

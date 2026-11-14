@@ -28,6 +28,7 @@ PROFILE_DEFAULTS = {
     "pca": {"maf": 0.05, "max_missing": 0.05, "ld": {"window": 500, "step": 200, "r2": 0.1}},
     "admixture": {"maf": 0.01, "ld": {"window": 500, "step": 500, "r2": 0.1}},
     "localpca": {"maf": 0.01},
+    "fst": {},
     "ld_decay": {"maf": 0.10},
 }
 

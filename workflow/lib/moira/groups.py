@@ -33,6 +33,18 @@ def read_exclusions(path: str | Path | None) -> set[str]:
     return {l.strip() for l in p.read_text().splitlines() if l.strip() and not l.startswith("#")}
 
 
+# group names become file names, wildcard values and parts of contrast names (A_vs_B)
+GROUP_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+
+
+def check_group_name(name: str, column: str) -> None:
+    if not GROUP_NAME.match(name) or "_vs_" in name:
+        raise ConfigError(
+            f"group '{name}' (grouping column '{column}'): group names may only contain letters, "
+            "digits, '.', '-' and '_', start with a letter or digit, and not contain '_vs_'; "
+            "rename it in the metadata table and set a display name with figures.labels")
+
+
 def derive_groups(rows: list[dict], column: str, exclude: set[str]) -> dict[str, list[str]]:
     """Distinct values of `column` after removing excluded samples -> member codes."""
     if column not in rows[0]:
@@ -51,6 +63,8 @@ def derive_groups(rows: list[dict], column: str, exclude: set[str]) -> dict[str,
         if not value:
             raise ConfigError(f"sample '{code}' has an empty value in grouping column '{column}'")
         groups.setdefault(value, []).append(code)
+    for g in groups:
+        check_group_name(g, column)
     return {g: groups[g] for g in sorted(groups)}
 
 

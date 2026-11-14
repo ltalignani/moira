@@ -66,3 +66,15 @@ def test_rename_by_table_and_by_regex():
 def test_rename_collision_is_an_error():
     with pytest.raises(ConfigError, match="same name"):
         apply_rename(["a", "b"], {"regex": ".*", "replacement": "x"})
+
+
+@pytest.mark.parametrize("name", ["Gado Badzere", "Hi+Lo", "a(b", "X_vs_Y", "-lead"])
+def test_group_names_must_be_safe_in_paths_and_contrasts(name):
+    rows = ROWS + [{"code": "Z1", "pop": name}]
+    with pytest.raises(ConfigError, match="figures.labels"):
+        derive_groups(rows, "pop", exclude=set())
+
+
+def test_group_names_may_use_letters_digits_dots_dashes_and_underscores():
+    rows = [{"code": "Z1", "pop": "Gado_Badzere-2.b"}]
+    assert list(derive_groups(rows, "pop", exclude=set())) == ["Gado_Badzere-2.b"]

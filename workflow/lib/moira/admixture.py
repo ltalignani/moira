@@ -39,7 +39,8 @@ def validate(cfg: dict) -> None:
     found = params.problems(cfg, "admixture", s,
                             positive=("subsets", "subset_size", "replicates", "k_min", "k_max"),
                             non_negative=("retries",), fractions={"min_success_fraction": (0, 1, True)})
-    if not found and s["k_min"] > s["k_max"]:
+    ks_valid = all(params._is_int(s[k]) and s[k] >= 1 for k in ("k_min", "k_max"))
+    if ks_valid and s["k_min"] > s["k_max"]:
         found.append(f"params.admixture: k_min ({s['k_min']}) is larger than k_max ({s['k_max']})")
     params.raise_if(found)
 

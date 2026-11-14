@@ -20,9 +20,10 @@ def _is_int(x) -> bool:
 
 
 def problems(cfg: dict, analysis: str, s: dict, positive: tuple = (), non_negative: tuple = (),
-             fractions: dict | None = None) -> list[str]:
-    """Shared checks: chromosomes and region set exist, integers are positive (or
-    non-negative), fractions lie in their interval {key: (low_open, high, high_closed)}."""
+             fractions: dict | None = None, region_set: bool = True) -> list[str]:
+    """Shared checks: chromosomes and (for analyses that read one) the region set
+    exist, integers are positive (or non-negative), fractions lie in their
+    interval {key: (low_open, high, high_closed)}."""
     out = []
     for key in positive:
         if not _is_int(s[key]) or s[key] < 1:
@@ -38,7 +39,7 @@ def problems(cfg: dict, analysis: str, s: dict, positive: tuple = (), non_negati
     for c in s.get("chromosomes") or []:
         if c not in cfg["genome"]["chromosomes"]:
             out.append(f"params.{analysis}.chromosomes: '{c}' is not in genome.chromosomes")
-    rs = s.get("region_set")
+    rs = s.get("region_set") if region_set else None
     if rs and rs not in (cfg.get("regions") or {}):
         out.append(f"params.{analysis}.region_set: unknown region set '{rs}' "
                    f"(defined: {', '.join(cfg.get('regions') or {}) or 'none'})")

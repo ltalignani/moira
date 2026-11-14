@@ -25,7 +25,7 @@ A named set of samples derived from the user-supplied sample metadata table (e.g
 _Avoid_: site, cohort, sample list
 
 **Contrast**:
-An ordered pair of population groups compared by an analysis, written A_vs_B; Moira runs all pairs of groups.
+An ordered pair of population groups compared by an analysis, written A_vs_B; Moira runs all pairs of groups. A symmetric analysis (Fst) computes each pair once, as the contrast A_vs_B with A before B.
 _Avoid_: comparison, pair
 
 **Sample metadata table**:

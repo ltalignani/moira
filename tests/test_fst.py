@@ -141,6 +141,20 @@ def test_pairs_table_and_heatmap(fst):
     assert all(int(r["n_variants"]) > 0 and int(r["n_blocks"]) > 1 for r in pairs)
     for ext in ("png", "csv"):
         assert (fst_dir(fst) / "figures" / f"fst_heatmap.{ext}").stat().st_size > 0
+    header = (fst_dir(fst) / "figures" / "fst_heatmap.csv").read_text().splitlines()[0].split(",")
+    assert {"fst", "se", "z"} <= set(header)
+
+
+def test_reading_by_blocks_gives_the_same_counts(fst):
+    from moira.fst import allele_counts
+    scratch = Path(fst["paths"]["scratch"]) / fst["dataset"]["name"]
+    chroms = ["chr1", "chr2", "chr3"]
+    zarrs = [scratch / "stages" / "profile" / "fst" / f"{c}.zarr" for c in chroms]
+    samples = Path(fst["paths"]["results"]) / fst["dataset"]["name"] / "prep" / "input_check" / "samples.tsv"
+    whole = allele_counts(fst, zarrs, chroms, samples, ("popA", "popB"))
+    small = allele_counts(fst, zarrs, chroms, samples, ("popA", "popB"), block=7)
+    assert len(whole[0]) > 7
+    assert (whole[0] == small[0]).all() and (whole[1] == small[1]).all()
 
 
 def test_small_groups_are_skipped_with_a_message(run_snakemake, synthetic, tmp_path):

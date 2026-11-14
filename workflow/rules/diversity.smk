@@ -1,6 +1,7 @@
 # Diversity: pi, Watterson theta, Tajima's D and Fst (more analyses follow in later tickets).
 # Uses _FIG_FORMATS from structure.smk, included before this file.
 from moira import pi_theta_tajima as moira_ptt
+import re
 import shlex
 
 from moira.mask import mask_path, use_mask
@@ -119,7 +120,7 @@ if "fst" in config["analyses"]:
         logger.warning(_msg)
     _policy = moira_groups.group_policy("fst", GROUPS, config["min_group_size"])
     FST_GROUPS = [g for g in GROUPS if _policy[g] != "skip"]
-    FST_PAIRS = moira_fst.pairs(FST_GROUPS)
+    FST_PAIRS = moira_fst.computed_contrasts(CONTRASTS, FST_GROUPS)
     FST_CHROMS = moira_fst.selected_chromosomes(config)
     if not FST_PAIRS:
         logger.warning("fst: fewer than 2 groups reach the minimum group size; no Fst computed")
@@ -135,32 +136,31 @@ rule diversity_fst_compute:
         zarr=expand(STAGES / "profile" / _fst["profile"] / "{chrom}.zarr", chrom=FST_CHROMS),
         samples=CHECK_DIR / "samples.tsv",
     output:
-        FST_DIR / "pairs" / "{group1}_vs_{group2}.tsv",
+        FST_DIR / "pairs" / "{contrast}.tsv",
     params:
         cfg=cfg_json("params", "regions"),
         script=FST_SCRIPT,
         chroms=FST_CHROMS,
     wildcard_constraints:
-        group1="|".join(GROUPS),
-        group2="|".join(GROUPS),
+        contrast="|".join(re.escape(c) for c in CONTRASTS) or "^$",
     log:
-        RESULTS / "logs" / "diversity_fst_compute" / "{group1}_vs_{group2}.log",
+        RESULTS / "logs" / "diversity_fst_compute" / "{contrast}.log",
     conda:
         "../envs/python-popgen.yaml"
     threads: 1
     resources:
         mem_mb=lambda wc, attempt: 8000 * attempt,
     benchmark:
-        RESULTS / "benchmarks" / "diversity_fst_compute" / "{group1}_vs_{group2}.tsv"
+        RESULTS / "benchmarks" / "diversity_fst_compute" / "{contrast}.tsv"
     shell:
         "python {params.script:q} compute --config-json {params.cfg:q} --zarrs {input.zarr:q} "
-        "--chroms {params.chroms} --samples {input.samples:q} --group1 {wildcards.group1:q} "
-        "--group2 {wildcards.group2:q} --out {output:q} 2> {log:q}"
+        "--chroms {params.chroms} --samples {input.samples:q} --contrast {wildcards.contrast:q} "
+        "--out {output:q} 2> {log:q}"
 
 
 rule diversity_fst_gather:
     input:
-        [FST_DIR / "pairs" / f"{a}_vs_{b}.tsv" for a, b in FST_PAIRS],
+        [FST_DIR / "pairs" / f"{c}.tsv" for c in FST_PAIRS],
     output:
         fst=FST_DIR / "fst.tsv",
         se=FST_DIR / "fst_se.tsv",

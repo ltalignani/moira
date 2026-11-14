@@ -35,7 +35,7 @@ def selected_chromosomes(cfg: dict) -> list[str]:
 def validate(cfg: dict) -> None:
     params.raise_if(params.problems(cfg, "localpca", settings(cfg),
                                     positive=("window_snps", "npc", "nmds", "n_corners"),
-                                    fractions={"corner_prop": (0, 1, False)}))
+                                    fractions={"corner_prop": (0, 1, False)}, region_set=False))
 
 
 # ---- genotype matrix for R ----------------------------------------------------------------

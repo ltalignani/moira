@@ -5,7 +5,8 @@ mask) of the selected chromosomes or region set. For each pair of groups,
 sites segregating in both groups are kept; Fst is the ratio of summed
 numerators and denominators, its standard error the jackknife over blocks of
 `block_variants` consecutive sites, z = Fst / SE. Groups under the minimum
-group size are skipped.
+group size are skipped. Fst being symmetric, each pair is computed once (the
+contrast A_vs_B with A before B) and the matrices give both directions.
 """
 from __future__ import annotations
 
@@ -14,7 +15,6 @@ import csv
 import json
 import math
 import sys
-from itertools import combinations
 from pathlib import Path
 
 import numpy as np
@@ -36,9 +36,16 @@ def validate(cfg: dict) -> None:
     params.raise_if(params.problems(cfg, "fst", settings(cfg), positive=("block_variants",)))
 
 
-def pairs(groups: list[str]) -> list[tuple[str, str]]:
-    """Unordered pairs (Fst is symmetric), alphabetical within each pair."""
-    return list(combinations(sorted(groups), 2))
+def computed_contrasts(contrasts: list[str], groups: list[str]) -> list[str]:
+    """Fst is symmetric: of the contrasts A_vs_B and B_vs_A between kept groups,
+    only A_vs_B with A before B is computed; the matrices give both directions."""
+    kept = set(groups)
+    out = []
+    for c in contrasts:
+        a, b = c.split("_vs_")
+        if a in kept and b in kept and a < b:
+            out.append(c)
+    return out
 
 
 def _members(samples_tsv: Path) -> dict[str, str]:
@@ -46,8 +53,9 @@ def _members(samples_tsv: Path) -> dict[str, str]:
 
 
 def allele_counts(cfg: dict, zarrs: list[Path], chroms: list[str], samples_tsv: Path,
-                  groups: tuple[str, str]) -> tuple[np.ndarray, np.ndarray]:
-    import allel2
+                  groups: tuple[str, str], block: int = 50_000) -> tuple[np.ndarray, np.ndarray]:
+    """Reference and alternate allele counts of each group at every site (biallelic
+    stage), read by blocks of sites so memory does not grow with chromosome length."""
     import zarr
 
     s = settings(cfg)
@@ -57,6 +65,10 @@ def allele_counts(cfg: dict, zarrs: list[Path], chroms: list[str], samples_tsv: 
     for chrom, path in zip(chroms, zarrs):
         root = zarr.open(str(path), mode="r")
         names = [str(x) for x in root["samples"][:]]
+        idx = [[j for j, n in enumerate(names) if group_of.get(n) == g] for g in groups]
+        for g, ix in zip(groups, idx):
+            if not ix:
+                raise SystemExit(f"fst: group '{g}' has no sample in {path}")
         pos = np.asarray(root["variants/POS"][:])
         keep = np.ones(len(pos), dtype=bool)
         if regions is not None:
@@ -64,11 +76,17 @@ def allele_counts(cfg: dict, zarrs: list[Path], chroms: list[str], samples_tsv: 
             for r in regions:
                 if r["chrom"] == chrom:
                     keep |= (pos >= r["start"]) & (pos <= r["end"])
-        gt = allel2.GenotypeArray(np.asarray(root["calldata/GT"][:])[keep])
-        for i, g in enumerate(groups):
-            idx = [j for j, n in enumerate(names) if group_of.get(n) == g]
-            acs[i].append(np.asarray(gt.count_alleles(subpop=idx, max_allele=1)))
-    return np.concatenate(acs[0]), np.concatenate(acs[1])
+        gt_store = root["calldata/GT"]
+        for lo in range(0, len(pos), block):
+            k = keep[lo:lo + block]
+            if not k.any():
+                continue
+            gt = np.asarray(gt_store[lo:lo + block])[k]
+            for i, ix in enumerate(idx):
+                sub = gt[:, ix]
+                acs[i].append(np.column_stack([(sub == 0).sum(axis=(1, 2)), (sub == 1).sum(axis=(1, 2))]))
+    empty = np.zeros((0, 2), dtype=int)
+    return (np.concatenate(acs[0]) if acs[0] else empty), (np.concatenate(acs[1]) if acs[1] else empty)
 
 
 def hudson(ac1: np.ndarray, ac2: np.ndarray, blen: int) -> dict:
@@ -134,6 +152,8 @@ def plot(cfg: dict, outdir: Path, colors_tsv: Path, figdir: Path) -> None:
         rows = list(csv.DictReader(fh, delimiter="\t"))
     with open(outdir / "fst_zscore.tsv", newline="") as fh:
         zrows = {r["group"]: r for r in csv.DictReader(fh, delimiter="\t")}
+    with open(outdir / "fst_se.tsv", newline="") as fh:
+        serows = {r["group"]: r for r in csv.DictReader(fh, delimiter="\t")}
     groups = [r["group"] for r in rows]
     labels = {g: v["label"] for g, v in read_colors(colors_tsv).items()}
     m = np.array([[float(r[b]) if r[b] else np.nan for b in groups] for r in rows])
@@ -156,7 +176,7 @@ def plot(cfg: dict, outdir: Path, colors_tsv: Path, figdir: Path) -> None:
     save_figure(fig, figdir, "fst_heatmap",
                 {"group1": [a for a, _b in pairs_], "group2": [b for _a, b in pairs_],
                  "fst": [rows[groups.index(a)][b] for a, b in pairs_],
-                 "z": [zrows[a][b] for a, b in pairs_]}, cfg)
+                 "se": [serows[a][b] for a, b in pairs_], "z": [zrows[a][b] for a, b in pairs_]}, cfg)
 
 
 def main(argv=None) -> int:
@@ -167,8 +187,7 @@ def main(argv=None) -> int:
     c.add_argument("--zarrs", nargs="+", required=True, type=Path)
     c.add_argument("--chroms", nargs="+", required=True)
     c.add_argument("--samples", required=True, type=Path)
-    c.add_argument("--group1", required=True)
-    c.add_argument("--group2", required=True)
+    c.add_argument("--contrast", required=True)
     c.add_argument("--out", required=True, type=Path)
     g = sub.add_parser("gather")
     g.add_argument("--parts", nargs="+", required=True, type=Path)
@@ -181,7 +200,8 @@ def main(argv=None) -> int:
     p.add_argument("--figdir", required=True, type=Path)
     a = ap.parse_args(argv)
     if a.cmd == "compute":
-        compute(json.loads(a.config_json), a.zarrs, a.chroms, a.samples, a.group1, a.group2, a.out)
+        group1, group2 = a.contrast.split("_vs_")
+        compute(json.loads(a.config_json), a.zarrs, a.chroms, a.samples, group1, group2, a.out)
     elif a.cmd == "gather":
         gather(a.parts, a.groups, a.outdir)
     else:
