@@ -31,7 +31,18 @@ properties:
           sites: {enum: [all, variants], default: all}
           phased: {type: boolean, default: false}
           checksums: {type: string}
-          rename: {type: object}
+          rename:
+            type: object
+            additionalProperties: false
+            properties:
+              table: {type: string, minLength: 1}
+              regex: {type: string, minLength: 1}
+              replacement: {type: string}
+      check:
+        type: object
+        additionalProperties: false
+        properties:
+          scan_records: {type: integer, minimum: 1, default: 20000}
       reference: {type: string, minLength: 1}
       annotation: {type: string, minLength: 1}
       metadata:

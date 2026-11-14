@@ -42,8 +42,9 @@ def run_snakemake(repo):
         configs = [config] if isinstance(config, (str, Path)) else list(config)
         cmd = [exe, "--snakefile", str(repo / "workflow" / "Snakefile"),
                "--configfile", *map(str, configs), "--cores", "2", *extra]
+        env = {**os.environ, "PATH": f"{Path(sys.executable).parent}{os.pathsep}{os.environ['PATH']}"}
         return subprocess.run(cmd, cwd=cwd or Path(configs[0]).parent,
-                              capture_output=True, text=True)
+                              capture_output=True, text=True, env=env)
 
     return _run
 

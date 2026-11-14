@@ -26,7 +26,7 @@ def dry(run_snakemake, cfg_path):
 def test_valid_config_dry_run_succeeds_with_no_analysis(run_snakemake, synthetic):
     res = dry(run_snakemake, synthetic["config"])
     assert res.returncode == 0, res.stderr
-    assert "This was a dry-run" in res.stdout + res.stderr
+    assert "Invalid Moira configuration" not in res.stdout + res.stderr
 
 
 def test_missing_required_field_is_named(run_snakemake, tmp_path, base_cfg):

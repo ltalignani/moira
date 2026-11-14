@@ -4,10 +4,10 @@
 
 **Blocked by:** 01 Scaffold, config schema and synthetic dataset
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Groups equal the distinct values of the configured column after exclusion-list removal
-- [ ] Every ordered pair of groups becomes a contrast named A_vs_B
-- [ ] Groups below the minimum size (default 8) are marked skipped for the tests that need it, with a message
-- [ ] The input check verifies index, contig names and lengths against the reference index, sample presence, diploid ploidy and consistency with declared phasing, flags spanning alleles and indels, verifies an optional checksum manifest, and writes a report of site, sample and multiallelic counts
-- [ ] Unmatched sample names are reported, and a deliberately broken synthetic input makes the check fail with a clear message
+- [x] Groups equal the distinct values of the configured column after exclusion-list removal
+- [x] Every ordered pair of groups becomes a contrast named A_vs_B
+- [x] Groups below the minimum size (default 8) are marked skipped for the tests that need it, with a message
+- [x] The input check verifies index, contig names and lengths against the reference index, sample presence, diploid ploidy and consistency with declared phasing, flags spanning alleles and indels, verifies an optional checksum manifest, and writes a report of site, sample and multiallelic counts
+- [x] Unmatched sample names are reported, and a deliberately broken synthetic input makes the check fail with a clear message

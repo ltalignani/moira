@@ -3,6 +3,7 @@
 Run (see README):  snakemake --profile profiles/local \
     --configfile config/dataset.yaml config/local.yaml
 """
+import json
 import sys
 from pathlib import Path
 
@@ -17,10 +18,21 @@ except moira_config.ConfigError as exc:
     raise WorkflowError(str(exc))
 config.update(_validated)
 
+from moira import groups as moira_groups  # noqa: E402
+
+try:
+    GROUPS = moira_groups.load_groups(config)
+except moira_config.ConfigError as exc:
+    raise WorkflowError(str(exc))
+CONTRASTS = moira_groups.contrasts(GROUPS)
+
 RESULTS = Path(config["paths"]["results"]) / config["dataset"]["name"]
 SCRATCH = Path(config["paths"]["scratch"]) / config["dataset"]["name"]
 
 
+include: "rules/prep.smk"
+
+
 rule all:
     input:
-        [],
+        CHECK_DIR / "report.json",
