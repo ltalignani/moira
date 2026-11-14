@@ -64,7 +64,7 @@ Per-chrom outputs: `<chrom>.pca.csv` (eigen rows per window), `<chrom>.regions.c
 - R version: renv path in the 033132 `Rout` says `R-4.5/aarch64-apple-darwin20` (local); SLURM script loads `r/4.3.1`. (contradiction, see 1.7)
 - bcftools 1.15.1 is `module load`ed in SLURM script, and checked (optional) in Script_lostruct.sh; no R or shell step in the folder calls bcftools directly (lostruct reads BCF itself).
 - Python notebooks: pandas, matplotlib, seaborn, adjustText. Kernel `python3`.
-- SLURM: `#SBATCH -A invalbo`, `--mail-user=loic.talignani@ird.fr` (personal address in a file, not to be copied).
+- SLURM: `#SBATCH -A invalbo`, `--mail-user=<redacted>` (personal address in a file, not to be copied).
 
 ### 1.4 Inputs
 
