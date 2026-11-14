@@ -64,6 +64,11 @@ def write_colors(cfg: dict, groups, out: Path) -> None:
             fh.write(f"{g}\t{m[g]['color']}\t{m[g]['marker']}\t{labels.get(g, g)}\n")
 
 
+def read_colors(path: Path) -> dict[str, dict]:
+    with open(path, newline="") as fh:
+        return {r["group"]: r for r in csv.DictReader(fh, delimiter="\t")}
+
+
 def figure_name(analysis: str, what: str, group_or_contrast: str | None = None) -> str:
     """analysis_what[_group-or-contrast]; no spaces or odd characters."""
     parts = [analysis, what] + ([group_or_contrast] if group_or_contrast else [])

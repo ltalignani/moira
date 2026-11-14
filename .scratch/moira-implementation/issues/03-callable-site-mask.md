@@ -11,3 +11,5 @@
 - [x] An optional external mask is intersected; with a variants-only VCF and no external mask a warning is emitted and chromosome length is used
 - [x] The mask can be switched off per analysis
 - [x] On the synthetic dataset the mask matches the known simulated callable sites
+
+**Decision (user, 2026-11-14):** the depth median is computed over the whole genome separately for each sample set (per group for group masks, over all samples for the global mask).

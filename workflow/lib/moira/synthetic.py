@@ -36,7 +36,7 @@ def _simulate(length: int, seed_anc: int, seed_mut: int):
     for name, size in zip(POPS, (8000, 12000, 6000)):
         demog.add_population(name=name, initial_size=size)
     demog.add_population(name="anc", initial_size=10000)
-    demog.add_population_split(time=1500, derived=list(POPS), ancestral="anc")
+    demog.add_population_split(time=6000, derived=list(POPS), ancestral="anc")
     ts = msprime.sim_ancestry(
         samples={p: SAMPLES_PER_POP for p in POPS}, demography=demog, ploidy=2,
         sequence_length=length, recombination_rate=RECOMBINATION_RATE,

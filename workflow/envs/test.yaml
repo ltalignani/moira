@@ -4,6 +4,7 @@ dependencies:
   - python=3.12
   - msprime
   - numpy
+  - scipy
   - pandas
   - matplotlib
   - pillow

@@ -4,10 +4,10 @@
 
 **Blocked by:** 04 Data stages and filter profiles; 05 Figure foundations
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Uses scikit-allel2 with 10 components, patterson scaler and no subsampling; defaults minor allele frequency >= 0.05, missing <= 0.05, pruning 500/200/0.1
-- [ ] Chromosomes or regions are configurable, autosomes by default
-- [ ] Outputs coordinates, loadings, scree plot, PC1-PC2 and PC3-PC4 by group, each with a data table
-- [ ] Planted group structure in the synthetic dataset is visible on PC1 or PC2
-- [ ] Deterministic across repeated runs
+- [x] Uses scikit-allel2 with 10 components, patterson scaler and no subsampling; defaults minor allele frequency >= 0.05, missing <= 0.05, pruning 500/200/0.1
+- [x] Chromosomes or regions are configurable, autosomes by default
+- [x] Outputs coordinates, loadings, scree plot, PC1-PC2 and PC3-PC4 by group, each with a data table
+- [x] Planted group structure in the synthetic dataset is visible on PC1 or PC2
+- [x] Deterministic across repeated runs

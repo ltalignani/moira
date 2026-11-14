@@ -74,7 +74,19 @@ properties:
           additionalProperties: false
           properties:
             type: {enum: [autosome, X, Y, mitochondrion, excluded]}
-  regions: {type: object}
+  regions:
+    type: object
+    additionalProperties:
+      type: array
+      minItems: 1
+      items:
+        type: object
+        required: [chrom, start, end]
+        additionalProperties: false
+        properties:
+          chrom: {type: string}
+          start: {type: integer, minimum: 1}
+          end: {type: integer, minimum: 1}
   inversions:
     type: array
     items:

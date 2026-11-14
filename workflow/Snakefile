@@ -50,8 +50,11 @@ RESULTS = Path(config["paths"]["results"]) / config["dataset"]["name"]
 SCRATCH = Path(config["paths"]["scratch"]) / config["dataset"]["name"]
 
 
+TARGETS = []
+
 include: "rules/prep.smk"
 include: "rules/figures.smk"
+include: "rules/structure.smk"
 
 
 from moira.analyses import IMPLEMENTED  # noqa: E402
@@ -68,3 +71,4 @@ if _disk:
 rule all:
     input:
         CHECK_DIR / "report.json",
+        TARGETS,

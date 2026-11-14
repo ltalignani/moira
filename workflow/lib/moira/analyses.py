@@ -11,7 +11,7 @@ no result) or "warn" (run, with a warning). Absent = no minimum.
 """
 
 # Analyses that have rules in the workflow so far; enabling any other only warns.
-IMPLEMENTED: set[str] = set()
+IMPLEMENTED: set[str] = {"pca"}
 
 ANALYSES: dict[str, dict] = {
     # structure
