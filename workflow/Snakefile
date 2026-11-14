@@ -26,6 +26,12 @@ except moira_config.ConfigError as exc:
     raise WorkflowError(str(exc))
 CONTRASTS = moira_groups.contrasts(GROUPS)
 
+from snakemake.logging import logger  # noqa: E402
+
+if config["input"]["vcf"].get("sites") == "variants" and not config["input"].get("external_mask"):
+    logger.warning("VCF holds variants only and input.external_mask is not set: callable length "
+                   "falls back to chromosome length (diversity statistics will be less trustworthy)")
+
 RESULTS = Path(config["paths"]["results"]) / config["dataset"]["name"]
 SCRATCH = Path(config["paths"]["scratch"]) / config["dataset"]["name"]
 

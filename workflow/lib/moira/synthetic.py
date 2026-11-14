@@ -50,14 +50,16 @@ def _sample_names() -> list[str]:
 
 
 def _chrom_records(ts, chrom: str, length: int, rng: np.random.Generator,
-                   n_samples: int, ref_seq: np.ndarray):
-    """Yield VCF lines (all sites) for one chromosome and fill ref_seq."""
+                   n_samples: int, ref_seq: np.ndarray, bad_out: np.ndarray):
+    """Yield VCF lines (all sites) for one chromosome; fill ref_seq and flag
+    the simulated uncallable sites in bad_out."""
     n_hap = 2 * n_samples
     # low-coverage / poorly called intervals (callable-mask material)
     bad = np.zeros(length, dtype=bool)
     for _ in range(max(1, length // 50_000)):
         start = int(rng.integers(0, max(1, length - 2000)))
         bad[start:start + 2000] = True
+    bad_out[:] = bad
     depth_mean = np.where(bad, 1.5, 15.0)
     variants = {int(v.site.position): v for v in ts.variants()}
     pos_sorted = sorted(variants)
@@ -87,6 +89,12 @@ def _chrom_records(ts, chrom: str, length: int, rng: np.random.Generator,
         yield f"{chrom}\t{i + 1}\t.\t{refb}\t{alt_str}\t50\t{flt}\t.\tGT:DP\t" + "\t".join(fields)
 
 
+def _bed_lines(chrom: str, flag: np.ndarray) -> list[str]:
+    padded = np.concatenate(([False], flag, [False])).astype(np.int8)
+    edges = np.flatnonzero(np.diff(padded))
+    return [f"{chrom}\t{a}\t{b}\n" for a, b in zip(edges[::2], edges[1::2])]
+
+
 def generate(out: Path, seed: int = 1, chrom_length: int = 5_000_000) -> dict[str, Path]:
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
@@ -97,6 +105,7 @@ def generate(out: Path, seed: int = 1, chrom_length: int = 5_000_000) -> dict[st
 
     vcf_plain = out / "synthetic.vcf"
     fasta = out / "reference.fa"
+    truth_lines: list[str] = []
     with open(vcf_plain, "w") as vcf, open(fasta, "w") as fa:
         vcf.write("##fileformat=VCFv4.2\n")
         for c in CHROMS:
@@ -110,12 +119,16 @@ def generate(out: Path, seed: int = 1, chrom_length: int = 5_000_000) -> dict[st
             ts = _simulate(chrom_length, seeds[2 * k], seeds[2 * k + 1])
             ref_seq = np.zeros(chrom_length, dtype="int8")
             rng = np.random.default_rng(seeds[2 * k] + 17)
-            for line in _chrom_records(ts, chrom, chrom_length, rng, n_samples, ref_seq):
+            bad = np.zeros(chrom_length, dtype=bool)
+            for line in _chrom_records(ts, chrom, chrom_length, rng, n_samples, ref_seq, bad):
                 vcf.write(line + "\n")
+            truth_lines.extend(_bed_lines(chrom, bad))
             fa.write(f">{chrom}\n")
             seq = "".join(BASES[ref_seq])
             for s in range(0, chrom_length, 60):
                 fa.write(seq[s:s + 60] + "\n")
+    # known simulated uncallable sites (BED, 0-based half-open), for tests
+    (out / "uncallable_truth.bed").write_text("".join(truth_lines))
     # fasta index (60 bases per line)
     with open(str(fasta) + ".fai", "w") as fai:
         offset = 0
@@ -138,7 +151,8 @@ def generate(out: Path, seed: int = 1, chrom_length: int = 5_000_000) -> dict[st
 
     config = out / "dataset.yaml"
     config.write_text(yaml.safe_dump(_dataset_config(out, vcf_gz, fasta, meta, chrom_length), sort_keys=False))
-    return {"vcf": vcf_gz, "reference": fasta, "metadata": meta, "config": config, "dir": out}
+    return {"vcf": vcf_gz, "reference": fasta, "metadata": meta, "config": config, "dir": out,
+            "uncallable_truth": out / "uncallable_truth.bed"}
 
 
 def _dataset_config(out: Path, vcf: Path, fasta: Path, meta: Path, length: int) -> dict:

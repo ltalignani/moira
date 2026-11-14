@@ -43,6 +43,7 @@ properties:
         additionalProperties: false
         properties:
           scan_records: {type: integer, minimum: 1, default: 20000}
+      external_mask: {type: string, minLength: 1}
       reference: {type: string, minLength: 1}
       annotation: {type: string, minLength: 1}
       metadata:
@@ -97,6 +98,14 @@ properties:
     uniqueItems: true
     items: {type: string}
   min_group_size: {type: integer, minimum: 1, default: 8}
+  mask:
+    type: object
+    additionalProperties: false
+    properties:
+      min_called_fraction: {type: number, minimum: 0, maximum: 1, default: 0.9}
+      depth_min_factor: {type: number, minimum: 0, default: 0.5}
+      depth_max_factor: {type: number, exclusiveMinimum: 0, default: 2.0}
+      require_pass: {type: boolean, default: true}
   filters: {type: object}
   params: {type: object}
   figures: {type: object}

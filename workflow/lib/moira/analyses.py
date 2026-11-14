@@ -4,31 +4,33 @@
 (never defaulted: a silently wrong rate gives silently wrong results).
 `tools`: external binaries (declared by path) the analysis needs.
 `needs`: other config entries that must be present.
+`mask_scope`: "group" (per-group callable mask) or "global" (one mask for all
+samples); absent = analysis does not use the mask.
 `small_groups`: what to do with groups under min_group_size: "skip" (message,
 no result) or "warn" (run, with a warning). Absent = no minimum.
 """
 
 ANALYSES: dict[str, dict] = {
     # structure
-    "pca": {"category": "structure"},
-    "karyotyping": {"category": "structure", "needs": ["inversions"]},
-    "localpca": {"category": "structure"},
-    "admixture": {"category": "structure", "tools": ["admixture"]},
+    "pca": {"category": "structure", "mask_scope": "global"},
+    "karyotyping": {"category": "structure", "mask_scope": "global", "needs": ["inversions"]},
+    "localpca": {"category": "structure", "mask_scope": "global"},
+    "admixture": {"category": "structure", "mask_scope": "global", "tools": ["admixture"]},
     "pong": {"category": "structure", "requires_analyses": ["admixture"]},
     # diversity
-    "pi_theta_tajima": {"category": "diversity", "small_groups": "warn"},
-    "fst": {"category": "diversity", "small_groups": "skip"},
-    "doubletons": {"category": "diversity", "small_groups": "skip"},
-    "roh": {"category": "diversity", "small_groups": "warn"},
-    "ld_decay": {"category": "diversity", "small_groups": "skip"},
+    "pi_theta_tajima": {"category": "diversity", "mask_scope": "group", "small_groups": "warn"},
+    "fst": {"category": "diversity", "mask_scope": "global", "small_groups": "skip"},
+    "doubletons": {"category": "diversity", "mask_scope": "global", "small_groups": "skip"},
+    "roh": {"category": "diversity", "mask_scope": "group", "small_groups": "warn"},
+    "ld_decay": {"category": "diversity", "mask_scope": "group", "small_groups": "skip"},
     # demography
-    "gone2": {"category": "demography", "small_groups": "skip", "species": ["recombination_rate"], "tools": ["gone2"]},
-    "panmixia": {"category": "demography", "small_groups": "skip", "species": ["mutation_rate"]},
+    "gone2": {"category": "demography", "mask_scope": "group", "small_groups": "skip", "species": ["recombination_rate"], "tools": ["gone2"]},
+    "panmixia": {"category": "demography", "mask_scope": "global", "small_groups": "skip", "species": ["mutation_rate"]},
     # selection
-    "h12": {"category": "selection", "small_groups": "skip"},
-    "xpehh": {"category": "selection", "small_groups": "skip"},
-    "windowed_fst_dxy": {"category": "selection", "small_groups": "skip"},
-    "baypass": {"category": "selection", "small_groups": "skip"},
+    "h12": {"category": "selection", "mask_scope": "group", "small_groups": "skip"},
+    "xpehh": {"category": "selection", "mask_scope": "global", "small_groups": "skip"},
+    "windowed_fst_dxy": {"category": "selection", "mask_scope": "global", "small_groups": "skip"},
+    "baypass": {"category": "selection", "mask_scope": "global", "small_groups": "skip"},
     "selection_annotation": {"category": "selection", "needs": ["input.annotation"]},
     # optional layers
     "ai_report": {"category": "ai", "needs": ["ai.provider"]},
