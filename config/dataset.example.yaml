@@ -45,6 +45,13 @@ analyses: []        # e.g. [pca, localpca, fst, gone2]
 #     n_bootstrap: 1000     # bootstrap over individuals for the standard error
 #     chromosomes: []
 #     region_set: null
+#   roh:                  # one job per sample, on its group's callable mask
+#     phet_roh: 0.0015
+#     phet_nonroh: [0.0025, 0.01, 0.0015]
+#     transition: 1.0e-6
+#     min_roh: 100000       # bp
+#     chromosomes: []
+#     region_set: null      # analysed regions; FROH = ROH length / callable length in them
 #   pi_theta_tajima:
 #     window_bp: 20000      # callable bases per window (genomic bases if use_mask is false)
 #     use_mask: true        # false: no callable mask, chromosome length is the denominator

@@ -1,4 +1,4 @@
-# Diversity: pi, Watterson theta, Tajima's D, Fst and doubleton sharing (more in later tickets).
+# Diversity: pi, Watterson theta, Tajima's D, Fst, doubleton sharing and ROH (LD decay follows).
 # Uses _FIG_FORMATS from structure.smk, included before this file.
 from moira import pi_theta_tajima as moira_ptt
 import re
@@ -309,6 +309,108 @@ rule diversity_doubletons_figures:
         mem_mb=lambda wc, attempt: 2000 * attempt,
     benchmark:
         RESULTS / "benchmarks" / "diversity_doubletons_figures.tsv"
+    shell:
+        "python {params.script:q} plot --config-json {params.cfg:q} --outdir {params.outdir:q} "
+        "--colors {input.colors:q} --figdir {params.figdir:q} 2> {log:q}"
+
+
+# ---- Runs of homozygosity and FROH ---------------------------------------------------------------
+from moira import roh as moira_roh
+
+ROH_DIR = RESULTS / "diversity" / "roh"
+ROH_SCRIPT = Path(workflow.basedir) / "scripts" / "diversity_roh.py"
+ROH_MASKED = use_mask(config, "roh")
+GROUP_OF = {c: g for g, members in GROUPS.items() for c in members}
+ROH_SAMPLES, ROH_CHROMS, ROH_FIGURES = [], [], []
+
+if enable_analysis("roh", moira_roh):
+    ROH_SAMPLES = sorted(GROUP_OF)
+    ROH_CHROMS = moira_roh.selected_chromosomes(config)
+    ROH_FIGURES = [ROH_DIR / "figures" / f"roh_froh.{e}" for e in _FIG_FORMATS]
+    TARGETS += [ROH_DIR / "froh.tsv", ROH_DIR / "roh_segments.tsv", *ROH_FIGURES]
+
+
+def roh_inputs(wildcards):
+    g = GROUP_OF[wildcards.sample]
+    masking = "masked" if ROH_MASKED else "unmasked"
+    out = {"bcf": [STAGES / "group" / g / masking / "multiallelic" / f"{c}.bcf" for c in ROH_CHROMS]}
+    out["mask"] = [mask_path(config, "roh", c, g) for c in ROH_CHROMS] if ROH_MASKED else []
+    return out
+
+
+rule diversity_roh_sample:
+    input:
+        unpack(roh_inputs),
+    output:
+        roh=ROH_DIR / "samples" / "{sample}.roh.tsv",
+        froh=ROH_DIR / "samples" / "{sample}.froh.tsv",
+    params:
+        cfg=cfg_json("params", "regions", "input"),
+        script=ROH_SCRIPT,
+        chroms=ROH_CHROMS,
+        masks=lambda wc, input: " ".join(shlex.quote(str(m)) for m in input.mask),
+    wildcard_constraints:
+        sample="|".join(re.escape(c) for c in GROUP_OF) or "^$",
+    log:
+        RESULTS / "logs" / "diversity_roh_sample" / "{sample}.log",
+    conda:
+        "../envs/python-popgen.yaml"
+    threads: 1
+    resources:
+        mem_mb=lambda wc, attempt: 8000 * attempt,
+    benchmark:
+        RESULTS / "benchmarks" / "diversity_roh_sample" / "{sample}.tsv"
+    shell:
+        "python {params.script:q} sample --config-json {params.cfg:q} --code {wildcards.sample:q} "
+        "--chroms {params.chroms} --bcfs {input.bcf:q} --masks {params.masks} "
+        "--out-roh {output.roh:q} --out-froh {output.froh:q} 2> {log:q}"
+
+
+rule diversity_roh_gather:
+    input:
+        roh=[ROH_DIR / "samples" / f"{c}.roh.tsv" for c in ROH_SAMPLES],
+        froh=[ROH_DIR / "samples" / f"{c}.froh.tsv" for c in ROH_SAMPLES],
+        samples=CHECK_DIR / "samples.tsv",
+    output:
+        froh=ROH_DIR / "froh.tsv",
+        segments=ROH_DIR / "roh_segments.tsv",
+    params:
+        script=ROH_SCRIPT,
+        outdir=ROH_DIR,
+    log:
+        RESULTS / "logs" / "diversity_roh_gather.log",
+    conda:
+        "../envs/python-popgen.yaml"
+    threads: 1
+    resources:
+        mem_mb=lambda wc, attempt: 1000 * attempt,
+    benchmark:
+        RESULTS / "benchmarks" / "diversity_roh_gather.tsv"
+    shell:
+        "python {params.script:q} gather --roh {input.roh:q} --froh {input.froh:q} "
+        "--samples {input.samples:q} --outdir {params.outdir:q} 2> {log:q}"
+
+
+rule diversity_roh_figures:
+    input:
+        froh=ROH_DIR / "froh.tsv",
+        colors=FIG_DIR / "colors.tsv",
+    output:
+        ROH_FIGURES,
+    params:
+        cfg=cfg_json("figures"),
+        script=ROH_SCRIPT,
+        outdir=ROH_DIR,
+        figdir=ROH_DIR / "figures",
+    log:
+        RESULTS / "logs" / "diversity_roh_figures.log",
+    conda:
+        "../envs/python-popgen.yaml"
+    threads: 1
+    resources:
+        mem_mb=lambda wc, attempt: 2000 * attempt,
+    benchmark:
+        RESULTS / "benchmarks" / "diversity_roh_figures.tsv"
     shell:
         "python {params.script:q} plot --config-json {params.cfg:q} --outdir {params.outdir:q} "
         "--colors {input.colors:q} --figdir {params.figdir:q} 2> {log:q}"
