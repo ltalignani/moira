@@ -4,11 +4,11 @@
 
 **Blocked by:** 02 Groups, contrasts and input check; 03 Callable-site mask
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Requesting a stage builds only what it needs and reuses stages shared by two or more analyses
-- [ ] Single-use intermediates are temporary and shared stages are kept
-- [ ] Profiles (for example pca, admixture, localpca) set minor allele frequency, missingness and pruning parameters and are overridable in config
-- [ ] Optional genotype-level filters are off by default
-- [ ] A startup disk-space estimate warns when free space is below the estimate
-- [ ] Outputs on the synthetic dataset have the expected sample and site counts
+- [x] Requesting a stage builds only what it needs and reuses stages shared by two or more analyses
+- [x] Single-use intermediates are temporary and shared stages are kept
+- [x] Profiles (for example pca, admixture, localpca) set minor allele frequency, missingness and pruning parameters and are overridable in config
+- [x] Optional genotype-level filters are off by default
+- [x] A startup disk-space estimate warns when free space is below the estimate
+- [x] Outputs on the synthetic dataset have the expected sample and site counts

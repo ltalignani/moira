@@ -4,7 +4,6 @@ dependencies:
   - python>=3.11
   - bcftools
   - htslib
-  - plink=1.9
   - plink2
   - vcftools
   - snpeff

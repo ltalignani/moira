@@ -10,3 +10,8 @@ dependencies:
   - jsonschema
   - htslib
   - bcftools
+  - plink2
+  - pip
+  - pip:
+      - scikit-allel2==2.0.0
+      - zarr==3.4.2
