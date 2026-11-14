@@ -1,4 +1,4 @@
-# Diversity: pi, Watterson theta, Tajima's D and Fst (more analyses follow in later tickets).
+# Diversity: pi, Watterson theta, Tajima's D, Fst and doubleton sharing (more in later tickets).
 # Uses _FIG_FORMATS from structure.smk, included before this file.
 from moira import pi_theta_tajima as moira_ptt
 import re
@@ -205,6 +205,126 @@ rule diversity_fst_figures:
         mem_mb=lambda wc, attempt: 2000 * attempt,
     benchmark:
         RESULTS / "benchmarks" / "diversity_fst_figures.tsv"
+    shell:
+        "python {params.script:q} plot --config-json {params.cfg:q} --outdir {params.outdir:q} "
+        "--colors {input.colors:q} --figdir {params.figdir:q} 2> {log:q}"
+
+
+# ---- Doubleton sharing ---------------------------------------------------------------------------
+from moira import doubletons as moira_dbl
+
+DBL_DIR = RESULTS / "diversity" / "doubletons"
+DBL_SCRIPT = Path(workflow.basedir) / "scripts" / "diversity_doubletons.py"
+_dbl = moira_dbl.settings(config)
+DBL_GROUPS, DBL_CHROMS, DBL_FIGURES = [], [], []
+
+if "doubletons" in config["analyses"]:
+    try:
+        moira_dbl.validate(config)
+    except moira_config.ConfigError as exc:
+        raise WorkflowError(str(exc))
+    for _msg in moira_groups.policy_messages("doubletons", GROUPS, config["min_group_size"]):
+        logger.warning(_msg)
+    _policy = moira_groups.group_policy("doubletons", GROUPS, config["min_group_size"])
+    DBL_GROUPS = [g for g in GROUPS if _policy[g] != "skip"]
+    if len(DBL_GROUPS) < 2:
+        logger.warning("doubletons: fewer than 2 groups reach the minimum group size; no doubleton sharing")
+        DBL_GROUPS = []
+    else:
+        DBL_CHROMS = moira_dbl.selected_chromosomes(config)
+        DBL_FIGURES = [DBL_DIR / "figures" / f"doubletons_heatmap.{e}" for e in _FIG_FORMATS]
+        TARGETS += [DBL_DIR / "doubletons.tsv", *DBL_FIGURES]
+
+
+rule diversity_doubletons_subsample:
+    input:
+        samples=CHECK_DIR / "samples.tsv",
+    output:
+        DBL_DIR / "doubletons_samples.tsv",
+    params:
+        cfg=cfg_json("seed"),
+        script=DBL_SCRIPT,
+        groups=DBL_GROUPS,
+    log:
+        RESULTS / "logs" / "diversity_doubletons_subsample.log",
+    conda:
+        "../envs/python-popgen.yaml"
+    threads: 1
+    resources:
+        mem_mb=lambda wc, attempt: 1000 * attempt,
+    benchmark:
+        RESULTS / "benchmarks" / "diversity_doubletons_subsample.tsv"
+    shell:
+        "python {params.script:q} subsample --config-json {params.cfg:q} --samples {input.samples:q} "
+        "--groups {params.groups:q} --out {output:q} 2> {log:q}"
+
+
+rule diversity_doubletons_compute:
+    input:
+        zarr=STAGES / "profile" / _dbl["profile"] / "{chrom}.zarr",
+        subsample=DBL_DIR / "doubletons_samples.tsv",
+    output:
+        temp(SCRATCH / "doubletons" / "{chrom}.shared.npy"),
+    params:
+        cfg=cfg_json("params", "regions"),
+        script=DBL_SCRIPT,
+    log:
+        RESULTS / "logs" / "diversity_doubletons_compute" / "{chrom}.log",
+    conda:
+        "../envs/python-popgen.yaml"
+    threads: 1
+    resources:
+        mem_mb=lambda wc, attempt: 4000 * attempt,
+    benchmark:
+        RESULTS / "benchmarks" / "diversity_doubletons_compute" / "{chrom}.tsv"
+    shell:
+        "python {params.script:q} compute --config-json {params.cfg:q} --zarr {input.zarr:q} "
+        "--chrom {wildcards.chrom} --subsample {input.subsample:q} --out {output:q} 2> {log:q}"
+
+
+rule diversity_doubletons_gather:
+    input:
+        parts=expand(SCRATCH / "doubletons" / "{chrom}.shared.npy", chrom=DBL_CHROMS),
+        subsample=DBL_DIR / "doubletons_samples.tsv",
+    output:
+        DBL_DIR / "doubletons.tsv",
+    params:
+        script=DBL_SCRIPT,
+        outdir=DBL_DIR,
+    log:
+        RESULTS / "logs" / "diversity_doubletons_gather.log",
+    conda:
+        "../envs/python-popgen.yaml"
+    threads: 1
+    resources:
+        mem_mb=lambda wc, attempt: 2000 * attempt,
+    benchmark:
+        RESULTS / "benchmarks" / "diversity_doubletons_gather.tsv"
+    shell:
+        "python {params.script:q} gather --parts {input.parts:q} --subsample {input.subsample:q} "
+        "--outdir {params.outdir:q} 2> {log:q}"
+
+
+rule diversity_doubletons_figures:
+    input:
+        table=DBL_DIR / "doubletons.tsv",
+        colors=FIG_DIR / "colors.tsv",
+    output:
+        DBL_FIGURES,
+    params:
+        cfg=cfg_json("figures"),
+        script=DBL_SCRIPT,
+        outdir=DBL_DIR,
+        figdir=DBL_DIR / "figures",
+    log:
+        RESULTS / "logs" / "diversity_doubletons_figures.log",
+    conda:
+        "../envs/python-popgen.yaml"
+    threads: 1
+    resources:
+        mem_mb=lambda wc, attempt: 2000 * attempt,
+    benchmark:
+        RESULTS / "benchmarks" / "diversity_doubletons_figures.tsv"
     shell:
         "python {params.script:q} plot --config-json {params.cfg:q} --outdir {params.outdir:q} "
         "--colors {input.colors:q} --figdir {params.figdir:q} 2> {log:q}"

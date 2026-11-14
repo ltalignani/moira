@@ -29,6 +29,7 @@ PROFILE_DEFAULTS = {
     "admixture": {"maf": 0.01, "ld": {"window": 500, "step": 500, "r2": 0.1}},
     "localpca": {"maf": 0.01},
     "fst": {},
+    "doubletons": {},
     "ld_decay": {"maf": 0.10},
 }
 

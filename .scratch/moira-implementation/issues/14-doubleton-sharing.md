@@ -4,10 +4,10 @@
 
 **Blocked by:** 04 Data stages and filter profiles; 05 Figure foundations
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Groups are subsampled to the smallest group with a seed derived from the global seed
-- [ ] Coverage requires at least 80% of individuals genotyped (not allele counts)
-- [ ] Groups below the minimum size are skipped with a message
-- [ ] Outputs a pairwise table and heatmap with a data table
-- [ ] The coverage rule is recorded in the divergences register
+- [x] Groups are subsampled to the smallest group with a seed derived from the global seed
+- [x] Coverage requires at least 80% of individuals genotyped (not allele counts)
+- [x] Groups below the minimum size are skipped with a message
+- [x] Outputs a pairwise table and heatmap with a data table
+- [x] The coverage rule is recorded in the divergences register
