@@ -7,10 +7,14 @@ VAL_DIR = RESULTS / "validation"
 _manifest = (config.get("validation") or {}).get("manifest")
 _entries = []
 if _manifest and Path(_manifest).is_file():
-    _entries = (yaml.safe_load(Path(_manifest).read_text()) or {}).get("references", [])
-VAL_INPUTS = [RESULTS / e["output"] for e in _entries if e["analysis"] in config["analyses"]]
+    _entries = (yaml.safe_load(Path(_manifest).read_text()) or {}).get("references") or []
+_entries = [e for e in _entries if isinstance(e, dict)]  # malformed entries are reported by the script
+VAL_INPUTS = [RESULTS / e["output"] for e in _entries
+              if "output" in e and e.get("analysis") in config["analyses"]]
 VAL_REFS = []
 for _e in _entries:
+    if "reference" not in _e:
+        continue
     _r = Path(_e["reference"])
     _r = _r if _r.is_absolute() else Path(_manifest).parent / _r
     if _r.is_file():

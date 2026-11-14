@@ -53,8 +53,12 @@ The user-supplied genotype file from which Moira derives every data stage.
 _Avoid_: input data, 0_Data
 
 **Validation**:
-Comparing a Moira rule's output with the corresponding legacy result within a numeric tolerance; a divergence is a bug until explained.
+Comparing a Moira rule's output with a reference result the user supplies, by class: A deterministic (numeric tolerance, failure is a bug until explained), B stochastic (statistical agreement, warning only), C intentional divergence (documented in the divergences register, never a failure).
 _Avoid_: test, sanity check
+
+**Reference result**:
+A trusted result of an earlier analysis (a legacy analysis or another tool) listed in the validation manifest and read in place, never copied.
+_Avoid_: ground truth, legacy result
 
 **Figure rule**:
 A rule that draws the standalone figures of one analysis; figures are never composited across analyses.

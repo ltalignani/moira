@@ -9,7 +9,8 @@ import numpy as np
 import pytest
 import yaml
 
-from moira.validation import compare_statistical, compare_table, register_ids
+from moira.validation import (compare_divergent, compare_statistical, compare_table,
+                              register_ids, run_manifest)
 
 
 def write_tsv(path, header, rows):
@@ -67,6 +68,55 @@ def test_statistical_agreement_by_correlation(tables):
     assert compare_statistical(a, b, key="code", min_correlation=0.9)["status"] == "pass"
     write_tsv(b, ["code", "PC1", "PC2"], [(c, [3, 1, 5, 2, 4][i], [1, 5, 2, 4, 3][i]) for i, (c, *_r) in enumerate(rows)])
     assert compare_statistical(a, b, key="code", min_correlation=0.9)["status"] == "warn"
+
+
+def test_nan_and_empty_tables_fail_with_a_reason(tables):
+    a, b, rows, tmp = tables
+    write_tsv(b, ["code", "PC1", "PC2"], [(c, "nan" if c == "S2" else x, y) for c, x, y in rows])
+    r = compare_table(a, b, key="code")
+    assert r["status"] == "fail" and "NaN" in r["detail"]
+    write_tsv(a, ["code", "PC1", "PC2"], [])
+    write_tsv(b, ["code", "PC1", "PC2"], [])
+    r = compare_table(a, b, key="code")
+    assert r["status"] == "fail" and "no data rows" in r["detail"]
+
+
+def test_default_tolerance_is_relative_1e_6(tables):
+    a, b, rows, _ = tables
+    write_tsv(b, ["code", "PC1", "PC2"], [(c, x * (1 + 5e-7), y) for c, x, y in rows])
+    assert compare_table(a, b, key="code")["status"] == "pass"
+    write_tsv(b, ["code", "PC1", "PC2"], [(c, x * (1 + 5e-6), y) for c, x, y in rows])
+    assert compare_table(a, b, key="code")["status"] == "fail"
+
+
+def test_constant_columns_agree_only_when_equal(tmp_path):
+    rows = [(f"S{i}", float(i), 1.0) for i in range(1, 5)]
+    a = write_tsv(tmp_path / "a.tsv", ["code", "PC1", "PC2"], rows)
+    b = write_tsv(tmp_path / "b.tsv", ["code", "PC1", "PC2"], rows)
+    assert compare_statistical(a, b, min_correlation=0.99)["status"] == "pass"
+    write_tsv(b, ["code", "PC1", "PC2"], [(c, x, 2.0) for c, x, _y in rows])
+    assert compare_statistical(a, b, min_correlation=0.99)["status"] == "warn"
+
+
+def test_class_c_with_a_missing_moira_file_is_not_called_divergent(tables):
+    a, b, _rows, tmp = tables
+    r = compare_divergent(tmp / "nope.tsv", b, "weighted-froh")
+    assert r["status"] == "warn" and "file not found" in r["detail"]
+
+
+def test_manifest_problems_become_error_rows_not_exceptions(tmp_path, repo):
+    m = tmp_path / "m.yaml"
+    m.write_text(yaml.safe_dump({"references": [
+        {"analysis": "pca", "class": "C", "output": "x", "reference": "y", "divergence": "nope"},
+        {"analysis": "pca", "class": "Z", "output": "x", "reference": "y"},
+        {"analysis": "pca", "class": "A"},
+    ]}))
+    rows = run_manifest(m, tmp_path, repo / "docs" / "divergences.md", ["pca"])
+    assert [r["status"] for r in rows] == ["error"] * 3
+    assert "nope" in rows[0]["detail"] and "Z" in rows[1]["detail"] and "output" in rows[2]["detail"]
+    assert run_manifest(tmp_path / "missing.yaml", tmp_path, repo / "docs" / "divergences.md", [])[0]["status"] == "error"
+    m.write_text("references:\n")
+    assert run_manifest(m, tmp_path, repo / "docs" / "divergences.md", []) == []
 
 
 # ---- register -------------------------------------------------------------------------
@@ -128,6 +178,9 @@ def validate(run_snakemake, synthetic, pca_results, tmp_path, entries):
     cfg, p = pca_cfg(tmp_path, synthetic, manifest)
     cfg["paths"] = {"results": str(pca_results.parent), "scratch": cfg["paths"]["scratch"]}
     p.write_text(yaml.safe_dump(cfg))
+    stale = pca_results / "validation" / "report.tsv"
+    if stale.exists():
+        stale.unlink()  # never read a report left by a previous test
     res = run_snakemake(p, "validate", "--forcerun", "validate")
     report = pca_results / "validation" / "report.tsv"
     rows = list(csv.DictReader(open(report), delimiter="\t")) if report.exists() else None
@@ -152,6 +205,21 @@ def test_class_a_failure_exits_non_zero_but_still_writes_the_report(run_snakemak
     assert rows is not None and rows[0]["status"] == "fail" and float(rows[0]["max_difference"]) > 0.01
 
 
+def test_class_b_warns_on_a_wrong_reference_and_passes_on_a_right_one(run_snakemake, synthetic, pca_results, tmp_path):
+    entry = {"analysis": "pca", "class": "B", "output": "structure/pca/pca_coords.tsv",
+             "kind": "pca_coords", "min_correlation": 0.99}
+    good = make_reference(pca_results, tmp_path)
+    res, rows = validate(run_snakemake, synthetic, pca_results, tmp_path, [{**entry, "reference": str(good)}])
+    assert res.returncode == 0 and rows[0]["status"] == "pass"
+    bad = tmp_path / "bad.tsv"
+    lines = good.read_text().splitlines()
+    shuffled = [lines[0]] + [l.split("\t")[0] + "\t" + "\t".join(lines[(i + 3) % (len(lines) - 1) + 1].split("\t")[1:])
+                             for i, l in enumerate(lines[1:])]
+    bad.write_text("\n".join(shuffled) + "\n")
+    res, rows = validate(run_snakemake, synthetic, pca_results, tmp_path, [{**entry, "reference": str(bad)}])
+    assert res.returncode == 0 and rows[0]["status"] == "warn"
+
+
 def test_class_b_and_c_only_warn_and_class_c_links_the_register(run_snakemake, synthetic, pca_results, tmp_path):
     ref = make_reference(pca_results, tmp_path, scale=3.0)  # wrong on purpose
     res, rows = validate(run_snakemake, synthetic, pca_results, tmp_path, [
@@ -161,14 +229,16 @@ def test_class_b_and_c_only_warn_and_class_c_links_the_register(run_snakemake, s
          "reference": str(ref), "kind": "pca_coords", "divergence": "scikit-allel2-version"}])
     assert res.returncode == 0, res.stdout + res.stderr
     by = {r["class"]: r for r in rows}
-    assert by["B"]["status"] in {"pass", "warn"}
+    assert by["B"]["status"] == "warn"
     assert by["C"]["status"] == "divergent"
     assert "docs/divergences.md#scikit-allel2-version" in by["C"]["detail"]
 
 
 def test_class_c_must_cite_a_registered_divergence(run_snakemake, synthetic, pca_results, tmp_path):
     ref = make_reference(pca_results, tmp_path)
-    res, _ = validate(run_snakemake, synthetic, pca_results, tmp_path, [
+    res, rows = validate(run_snakemake, synthetic, pca_results, tmp_path, [
         {"analysis": "pca", "class": "C", "output": "structure/pca/pca_coords.tsv",
          "reference": str(ref), "kind": "pca_coords", "divergence": "not-in-register"}])
-    assert res.returncode != 0 and "not-in-register" in res.stdout + res.stderr
+    # reported as an error line; only a class A failure makes the target fail
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert rows[0]["status"] == "error" and "not-in-register" in rows[0]["detail"]
