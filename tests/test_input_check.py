@@ -186,3 +186,19 @@ def test_rename_table_aligns_vcf_and_metadata_names(run_snakemake, tmp_path):
     assert res.returncode == 0, out(res)
     rep = json.loads(report_path(cfg).read_text())
     assert rep["samples"]["matched"] == 4
+
+
+def test_malformed_checksum_manifest_gives_a_clear_error(run_snakemake, tmp_path):
+    cfg, d = make_dataset(tmp_path)
+    (d / "sums").write_text("justonetoken\n")
+    cfg["input"]["vcf"]["checksums"] = str(d / "sums")
+    res = run_check(run_snakemake, tmp_path, cfg)
+    assert res.returncode != 0 and "malformed" in out(res) and "Traceback" not in out(res)
+
+
+def test_malformed_rename_table_gives_a_clear_error(run_snakemake, tmp_path):
+    cfg, d = make_dataset(tmp_path)
+    (d / "rn.tsv").write_text("no_tab_here\n")
+    cfg["input"]["vcf"]["rename"] = {"table": str(d / "rn.tsv")}
+    res = run_check(run_snakemake, tmp_path, cfg)
+    assert res.returncode != 0 and "malformed" in out(res)

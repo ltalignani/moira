@@ -12,7 +12,6 @@ import pytest
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "workflow" / "lib"))
 
-DEFAULT_SNAKEMAKE = Path.home() / "miniconda3/envs/moira-snakemake/bin/snakemake"
 
 
 def snakemake_executable() -> str:
@@ -22,8 +21,11 @@ def snakemake_executable() -> str:
     found = shutil.which("snakemake")
     if found:
         return found
-    if DEFAULT_SNAKEMAKE.exists():
-        return str(DEFAULT_SNAKEMAKE)
+    conda = os.environ.get("CONDA_EXE") or shutil.which("conda")
+    if conda:
+        cand = Path(conda).resolve().parent.parent / "envs" / "moira-snakemake" / "bin" / "snakemake"
+        if cand.exists():
+            return str(cand)
     pytest.skip("snakemake not found (set MOIRA_SNAKEMAKE)")
 
 

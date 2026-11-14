@@ -42,7 +42,7 @@ def _header_contigs(vcf: Path) -> dict[str, int | None]:
     return out
 
 
-def _index_counts(vcf: Path) -> dict[str, int]:
+def index_counts(vcf: Path) -> dict[str, int]:
     out = {}
     for line in _run(["bcftools", "index", "-s", str(vcf)]).splitlines():
         contig, _length, n = line.split("\t")
@@ -54,9 +54,19 @@ def _has_index(vcf: Path) -> bool:
     return any(Path(str(vcf) + ext).is_file() for ext in (".tbi", ".csi"))
 
 
-def _scan_genotypes(vcf: Path, chrom: str, limit: int, errors: list, seen: dict) -> None:
+def _scan_genotypes(vcf: Path, chrom: str, limit: int, seen: dict) -> None:
     proc = subprocess.Popen(["bcftools", "query", "-r", chrom, "-f", "[%GT\t]\n", str(vcf)],
                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    n = 0
+    try:
+        _scan_lines(proc, vcf, chrom, limit, seen)
+    finally:
+        proc.kill()
+        proc.stdout.close()
+        proc.wait()
+
+
+def _scan_lines(proc, vcf: Path, chrom: str, limit: int, seen: dict) -> None:
     n = 0
     for line in proc.stdout:
         n += 1
@@ -75,25 +85,27 @@ def _scan_genotypes(vcf: Path, chrom: str, limit: int, errors: list, seen: dict)
                 seen["unphased"] = True
         if n >= limit:
             break
-    proc.kill()
-    proc.wait()
 
 
 def _site_counts(vcf: Path, chroms: list[str]) -> dict[str, int]:
     c = dict(variant=0, multiallelic=0, spanning_alleles=0, indels=0, dropped=0)
     cmd = ["bcftools", "query", "-r", ",".join(chroms), "-i", 'ALT!="."', "-f", "%REF\t%ALT\n", str(vcf)]
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True)
-    for line in proc.stdout:
-        ref, alt = line.rstrip("\n").split("\t")
-        alts = alt.split(",")
-        c["variant"] += 1
-        c["multiallelic"] += len(alts) > 1
-        spanning = "*" in alts
-        indel = any(a != "*" and (a.startswith("<") or len(a) != len(ref)) for a in alts)
-        c["spanning_alleles"] += spanning
-        c["indels"] += indel
-        c["dropped"] += spanning or indel
-    if proc.wait() != 0:
+    try:
+        for line in proc.stdout:
+            ref, alt = line.rstrip("\n").split("\t")
+            alts = alt.split(",")
+            c["variant"] += 1
+            c["multiallelic"] += len(alts) > 1
+            spanning = "*" in alts
+            indel = any(a != "*" and (a.startswith("<") or len(a) != len(ref)) for a in alts)
+            c["spanning_alleles"] += spanning
+            c["indels"] += indel
+            c["dropped"] += spanning or indel
+    finally:
+        proc.stdout.close()
+        rc = proc.wait()
+    if rc != 0:
         raise RuntimeError(f"bcftools query failed on {vcf}")
     return c
 
@@ -105,8 +117,12 @@ def _verify_checksums(manifest: Path, files: list[Path], errors: list) -> None:
     entries = {}
     for line in manifest.read_text().splitlines():
         if line.strip():
-            digest, name = line.split(None, 1)
-            entries[Path(name.strip().lstrip("*")).name] = digest.lower()
+            parts = line.split(None, 1)
+            if len(parts) != 2:
+                errors.append(f"checksum manifest {manifest}: malformed line {line!r} "
+                              "(expected '<hash>  <file name>')")
+                return
+            entries[Path(parts[1].strip().lstrip("*")).name] = parts[0].lower()
     for f in files:
         want = entries.get(f.name)
         if want is None:
@@ -145,7 +161,7 @@ def check(cfg: dict) -> tuple[dict, list[str], list[tuple[str, str, str]]]:
     present: dict[str, Path] = {}
     for f in files:
         header = _header_contigs(f)
-        counts = _index_counts(f)
+        counts = index_counts(f)
         for chrom in chroms:
             if chrom in counts and counts[chrom] > 0 or (chrom in header and chrom not in present):
                 present.setdefault(chrom, f)
@@ -190,7 +206,7 @@ def check(cfg: dict) -> tuple[dict, list[str], list[tuple[str, str, str]]]:
     seen: dict = {}
     if not errors:
         for chrom, f in present.items():
-            _scan_genotypes(f, chrom, scan, errors, seen)
+            _scan_genotypes(f, chrom, scan, seen)
     declared = bool(vcf_cfg.get("phased", False))
     observed = "phased" if seen.get("phased") and not seen.get("unphased") else \
                "unphased" if seen.get("unphased") and not seen.get("phased") else \
@@ -206,7 +222,7 @@ def check(cfg: dict) -> tuple[dict, list[str], list[tuple[str, str, str]]]:
     sites = {"total": 0, "variant": 0, "multiallelic": 0, "spanning_alleles": 0, "indels": 0, "dropped": 0}
     if not errors:
         for f in files:
-            counts = _index_counts(f)
+            counts = index_counts(f)
             sites["total"] += sum(counts.get(c, 0) for c in chroms)
             for k, v in _site_counts(f, [c for c in chroms if counts.get(c, 0)] or chroms).items():
                 sites[k] += v

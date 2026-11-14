@@ -115,3 +115,29 @@ def test_local_config_overrides_dataset_config(run_snakemake, tmp_path, base_cfg
     local = write_cfg(tmp_path, {"tools": {"gone2": str(ok)}}, "local.yaml")
     res = run_snakemake([main_cfg, local], "--dry-run")
     assert "binary not found" not in (res.stdout + res.stderr)
+
+
+def test_gone2_rejects_a_genetic_map(run_snakemake, tmp_path, base_cfg):
+    cfg = copy.deepcopy(base_cfg)
+    cfg["analyses"] = ["gone2"]
+    cfg["species"]["recombination_rate"] = {"map": "/some/map.txt"}
+    cfg["tools"] = {"gone2": "/bin/echo"}
+    res = dry(run_snakemake, write_cfg(tmp_path, cfg))
+    assert res.returncode != 0
+    assert "constant" in (res.stdout + res.stderr)
+
+
+def test_secret_looking_value_is_rejected_without_being_echoed(run_snakemake, tmp_path, base_cfg):
+    cfg = copy.deepcopy(base_cfg)
+    cfg["dataset"]["name"] = "sk-abcdefghijklmnop"
+    res = dry(run_snakemake, write_cfg(tmp_path, cfg))
+    assert res.returncode != 0
+    assert "sk-abcdefghijklmnop" not in (res.stdout + res.stderr)
+
+
+def test_enabled_analysis_without_rule_warns_instead_of_silently_doing_nothing(run_snakemake, tmp_path, base_cfg):
+    cfg = copy.deepcopy(base_cfg)
+    cfg["analyses"] = ["pca"]
+    res = dry(run_snakemake, write_cfg(tmp_path, cfg))
+    assert res.returncode == 0
+    assert "pca" in (res.stdout + res.stderr) and "no rule yet" in (res.stdout + res.stderr)

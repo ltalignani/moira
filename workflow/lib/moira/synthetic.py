@@ -66,7 +66,7 @@ def _chrom_records(ts, chrom: str, length: int, rng: np.random.Generator,
     ref_seq[:] = rng.integers(0, 4, size=length).astype("int8")
     for p in pos_sorted:
         ref_seq[p] = "ACGT".index(variants[p].alleles[0])
-    dp_all = rng.poisson(depth_mean[:, None], size=(length, n_samples))
+    dp_all = rng.poisson(depth_mean[:, None], size=(length, n_samples)).astype(np.int16)
     miss_all = bad[:, None] & (rng.random((length, n_samples)) < 0.6)
     for i in range(length):
         dp, miss = dp_all[i], miss_all[i]
@@ -100,8 +100,7 @@ def generate(out: Path, seed: int = 1, chrom_length: int = 5_000_000) -> dict[st
     out.mkdir(parents=True, exist_ok=True)
     names = _sample_names()
     n_samples = len(names)
-    seeds = _seeds(seed, 2 * len(CHROMS) + 1)
-    rng_all = np.random.default_rng(seeds[-1])
+    seeds = _seeds(seed, 2 * len(CHROMS))
 
     vcf_plain = out / "synthetic.vcf"
     fasta = out / "reference.fa"

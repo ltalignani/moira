@@ -65,7 +65,7 @@ def group_policy(analysis: str, groups: dict[str, list[str]], min_size: int) -> 
     out = {}
     for g, members in groups.items():
         small = len(members) < min_size
-        out[g] = {"skip": "skip", "warn": "warn"}[mode] if (mode and small) else "run"
+        out[g] = mode if (mode and small) else "run"
     return out
 
 
@@ -111,8 +111,10 @@ def read_rename(cfg: dict) -> dict | None:
         table = {}
         for line in p.read_text().splitlines():
             if line.strip():
-                old, new = line.rstrip("\n").split("\t")[:2]
-                table[old] = new
+                cols = line.rstrip("\n").split("\t")
+                if len(cols) < 2:
+                    raise ConfigError(f"{p}: malformed rename line {line!r} (expected '<old>\\t<new>')")
+                table[cols[0]] = cols[1]
         return {"table": table}
     return rn
 

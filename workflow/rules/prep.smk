@@ -11,7 +11,7 @@ rule prep_input_check:
         report=CHECK_DIR / "report.json",
         samples=CHECK_DIR / "samples.tsv",
     params:
-        cfg=lambda wc: json.dumps(config),
+        cfg=cfg_json("input", "genome", "analyses", "min_group_size"),
         script=Path(workflow.basedir) / "scripts" / "prep_input_check.py",
     log:
         RESULTS / "logs" / "prep_input_check.log",
@@ -29,15 +29,8 @@ rule prep_input_check:
 
 # ---- callable-site mask (per group and global, per chromosome) --------------
 MASK_DIR = RESULTS / "prep" / "mask"
-MASK_NAMES = ["global"] + list(GROUPS)
-AUTOSOMES = [c for c, v in config["genome"]["chromosomes"].items() if v["type"] == "autosome"]
 CHROMS = list(config["genome"]["chromosomes"])
 MASK_SCRIPT = Path(workflow.basedir) / "scripts" / "prep_mask.py"
-
-
-def mask_bed_path(mask, chrom):
-    sub = "global" if mask == "global" else f"groups/{mask}"
-    return MASK_DIR / sub / f"{chrom}.callable.bed.gz"
 
 
 rule prep_mask_depth_hist:
@@ -47,7 +40,7 @@ rule prep_mask_depth_hist:
     output:
         MASK_DIR / "stats" / "{chrom}.depth_hist.json",
     params:
-        cfg=lambda wc: json.dumps(config),
+        cfg=cfg_json("input"),
         script=MASK_SCRIPT,
     log:
         RESULTS / "logs" / "prep_mask_depth_hist.{chrom}.log",
@@ -75,6 +68,10 @@ rule prep_mask_median:
     conda:
         "../envs/cli-genomics.yaml"
     threads: 1
+    benchmark:
+        RESULTS / "benchmarks" / "prep_mask_median.tsv"
+    resources:
+        mem_mb=lambda wc, attempt: 2000 * attempt,
     shell:
         "python {params.script:q} median --hists {input:q} --out {output:q} 2> {log:q}"
 
@@ -87,7 +84,7 @@ rule prep_mask:
         expand(MASK_DIR / "{sub}" / "{{chrom}}.callable.bed.gz",
                sub=["global"] + [f"groups/{g}" for g in GROUPS]),
     params:
-        cfg=lambda wc: json.dumps(config),
+        cfg=cfg_json("input", "paths", "dataset", "mask"),
         script=MASK_SCRIPT,
     log:
         RESULTS / "logs" / "prep_mask.{chrom}.log",
@@ -107,7 +104,6 @@ rule prep_mask:
 # ---- data stages (derived on demand, in the scratch directory) ---------------
 STAGES = SCRATCH / "stages"
 STAGE_SCRIPT = Path(workflow.basedir) / "scripts" / "prep_stage.py"
-CFG_JSON = json.dumps(config)
 
 
 def profile_uses_mask(wildcards):
@@ -135,7 +131,7 @@ rule stage_subset:
     output:
         multiext(str(STAGES / "subset" / "{chrom}"), ".bcf", ".bcf.csi"),
     params:
-        cfg=CFG_JSON,
+        cfg=cfg_json("input"),
         script=STAGE_SCRIPT,
         bcf=lambda wc: STAGES / "subset" / f"{wc.chrom}.bcf",
     log:
@@ -167,6 +163,8 @@ rule stage_biallelic:
     threads: 4
     resources:
         mem_mb=lambda wc, attempt: 4000 * attempt,
+    benchmark:
+        RESULTS / "benchmarks" / "stage_biallelic.{chrom}.tsv"
     shell:
         "python {params.script:q} biallelic --src {input:q} --out {params.bcf:q} 2> {log:q}"
 
@@ -186,6 +184,8 @@ rule stage_multiallelic:
     threads: 4
     resources:
         mem_mb=lambda wc, attempt: 4000 * attempt,
+    benchmark:
+        RESULTS / "benchmarks" / "stage_multiallelic.{chrom}.tsv"
     shell:
         "python {params.script:q} multiallelic --src {input:q} --out {params.bcf:q} 2> {log:q}"
 
@@ -198,7 +198,7 @@ rule stage_profile_filtered:
     output:
         temp(STAGES / "profile" / "{profile}" / "{chrom}.filtered.bcf"),
     params:
-        cfg=CFG_JSON,
+        cfg=cfg_json("paths", "dataset", "filters"),
         script=STAGE_SCRIPT,
     log:
         RESULTS / "logs" / "stage_profile_filtered.{profile}.{chrom}.log",
@@ -207,6 +207,8 @@ rule stage_profile_filtered:
     threads: 4
     resources:
         mem_mb=lambda wc, attempt: 4000 * attempt,
+    benchmark:
+        RESULTS / "benchmarks" / "stage_profile_filtered.{profile}.{chrom}.tsv"
     shell:
         "python {params.script:q} filtered --config-json {params.cfg:q} --profile {wildcards.profile} "
         "--chrom {wildcards.chrom} --src {input.bcf:q} --out {output:q} 2> {log:q}"
@@ -218,7 +220,7 @@ rule stage_profile:
     output:
         multiext(str(STAGES / "profile" / "{profile}" / "{chrom}"), ".bcf", ".bcf.csi"),
     params:
-        cfg=CFG_JSON,
+        cfg=cfg_json("filters"),
         script=STAGE_SCRIPT,
         bcf=lambda wc: STAGES / "profile" / wc.profile / f"{wc.chrom}.bcf",
     log:
@@ -228,6 +230,8 @@ rule stage_profile:
     threads: 4
     resources:
         mem_mb=lambda wc, attempt: 4000 * attempt,
+    benchmark:
+        RESULTS / "benchmarks" / "stage_profile.{profile}.{chrom}.tsv"
     shell:
         "python {params.script:q} finalize --config-json {params.cfg:q} --profile {wildcards.profile} "
         "--chrom {wildcards.chrom} --src {input:q} --out {params.bcf:q} 2> {log:q}"
@@ -246,6 +250,10 @@ rule stage_vcf:
     conda:
         "../envs/cli-genomics.yaml"
     threads: 2
+    benchmark:
+        RESULTS / "benchmarks" / "stage_vcf.{profile}.{chrom}.tsv"
+    resources:
+        mem_mb=lambda wc, attempt: 2000 * attempt,
     shell:
         "python {params.script:q} vcf --src {input:q} --out {params.vcf:q} 2> {log:q}"
 
@@ -264,6 +272,8 @@ rule stage_zarr:
     threads: 1
     resources:
         mem_mb=lambda wc, attempt: 8000 * attempt,
+    benchmark:
+        RESULTS / "benchmarks" / "stage_zarr.{profile}.{chrom}.tsv"
     shell:
         "python {params.script:q} zarr --src {input:q} --out {output:q} 2> {log:q}"
 
@@ -281,6 +291,10 @@ rule stage_plink:
     conda:
         "../envs/cli-genomics.yaml"
     threads: 4
+    benchmark:
+        RESULTS / "benchmarks" / "stage_plink.{profile}.{chrom}.tsv"
+    resources:
+        mem_mb=lambda wc, attempt: 2000 * attempt,
     shell:
         "python {params.script:q} plink --src {input:q} --out {params.prefix:q} 2> {log:q}"
 
@@ -293,7 +307,7 @@ rule stage_group:
     output:
         multiext(str(STAGES / "group" / "{group}" / "{masking}" / "{kind}" / "{chrom}"), ".bcf", ".bcf.csi"),
     params:
-        cfg=CFG_JSON,
+        cfg=cfg_json("paths", "dataset"),
         script=STAGE_SCRIPT,
         bcf=lambda wc: STAGES / "group" / wc.group / wc.masking / wc.kind / f"{wc.chrom}.bcf",
     log:
@@ -303,6 +317,8 @@ rule stage_group:
     threads: 4
     resources:
         mem_mb=lambda wc, attempt: 4000 * attempt,
+    benchmark:
+        RESULTS / "benchmarks" / "stage_group.{group}.{masking}.{kind}.{chrom}.tsv"
     shell:
         "python {params.script:q} group --config-json {params.cfg:q} --group {wildcards.group} "
         "--chrom {wildcards.chrom} --kind {wildcards.kind} --masked {wildcards.masking} "

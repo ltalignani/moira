@@ -227,3 +227,13 @@ def test_disk_space_warning_when_estimate_exceeds_free_space(run_snakemake, synt
     cfg, p = cfg_in(tmp_path / "ok" if (tmp_path / "ok").mkdir() is None else tmp_path, synthetic)
     res = run_snakemake(p, "-n")
     assert "disk space" not in (res.stdout + res.stderr).lower()
+
+
+def test_unrelated_config_edit_does_not_rerun_the_stage_chain(run_snakemake, synthetic, tmp_path):
+    cfg, p = cfg_in(tmp_path, synthetic)
+    target = str(stages(cfg) / "biallelic" / "chr1.bcf")
+    assert run_snakemake(p, target).returncode == 0
+    cfg2, p2 = cfg_in(tmp_path, synthetic, figures={"colors": {"popA": "#112233"}})
+    res = run_snakemake(p2, "-n", target)
+    assert res.returncode == 0
+    assert "stage_subset" not in res.stdout + res.stderr and "stage_biallelic" not in res.stdout + res.stderr

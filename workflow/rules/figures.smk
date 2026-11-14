@@ -9,13 +9,17 @@ rule figures_colors:
     output:
         FIG_DIR / "colors.tsv",
     params:
-        cfg=lambda wc: json.dumps(config),
+        cfg=cfg_json("figures"),
         script=Path(workflow.basedir) / "scripts" / "figures_colors.py",
     log:
         RESULTS / "logs" / "figures_colors.log",
     conda:
         "../envs/python-popgen.yaml"
     threads: 1
+    benchmark:
+        RESULTS / "benchmarks" / "figures_colors.tsv"
+    resources:
+        mem_mb=lambda wc, attempt: 2000 * attempt,
     shell:
         "python {params.script:q} colors --config-json {params.cfg:q} --samples {input.samples:q} "
         "--out {output:q} 2> {log:q}"

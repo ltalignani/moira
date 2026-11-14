@@ -20,7 +20,7 @@ from pathlib import Path
 import numpy as np
 
 from .analyses import ANALYSES
-from .inputcheck import _index_counts
+from .inputcheck import index_counts
 
 DEFAULTS = {"min_called_fraction": 0.9, "depth_min_factor": 0.5,
             "depth_max_factor": 2.0, "require_pass": True}
@@ -122,19 +122,23 @@ def _chunks(vcf: Path, chrom: str):
         depth = np.where(dp == ".", "nan", dp).astype(np.float64)
         return pos, filt, missing, depth
 
-    for line in proc.stdout:
-        buf.append(line.rstrip("\n").split("\t"))
-        if len(buf) >= CHUNK:
+    try:
+        for line in proc.stdout:
+            buf.append(line.rstrip("\n").split("\t"))
+            if len(buf) >= CHUNK:
+                yield flush()
+                buf = []
+        if buf:
             yield flush()
-            buf = []
-    if buf:
-        yield flush()
-    if proc.wait() != 0:
+    finally:
+        proc.stdout.close()
+        rc = proc.wait()
+    if rc != 0:
         raise RuntimeError(f"bcftools query failed on {vcf} {chrom}")
 
 
 def _files_with(cfg: dict, chrom: str) -> list[Path]:
-    return [Path(f) for f in cfg["input"]["vcf"]["files"] if _index_counts(Path(f)).get(chrom, 0) > 0]
+    return [Path(f) for f in cfg["input"]["vcf"]["files"] if index_counts(Path(f)).get(chrom, 0) > 0]
 
 
 def _mean_depth(depth: np.ndarray, idx: np.ndarray) -> np.ndarray:

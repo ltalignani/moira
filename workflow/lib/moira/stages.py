@@ -17,7 +17,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from .inputcheck import _index_counts
+from .inputcheck import index_counts
 from .mask import mask_bed, read_samples
 
 # variant types excluded from the multiallelic stage: indels, MNPs, spanning alleles (*), others
@@ -82,7 +82,7 @@ def _index(bcf: Path) -> None:
 
 
 def subset(cfg: dict, chrom: str, samples_tsv: Path, out: Path) -> None:
-    files = [f for f in cfg["input"]["vcf"]["files"] if _index_counts(Path(f)).get(chrom, 0) > 0]
+    files = [f for f in cfg["input"]["vcf"]["files"] if index_counts(Path(f)).get(chrom, 0) > 0]
     if len(files) != 1:
         raise SystemExit(f"{chrom} must be in exactly one raw VCF, found it in {len(files)}")
     rows = read_samples(samples_tsv)
@@ -93,10 +93,12 @@ def subset(cfg: dict, chrom: str, samples_tsv: Path, out: Path) -> None:
     gf = cfg["input"].get("genotype_filters") or {}
     conds = [f"FMT/{tag}<{gf[key]}" for key, tag in (("min_dp", "DP"), ("min_gq", "GQ")) if gf.get(key) is not None]
     filt = f" | bcftools filter -S . -e {_q(' | '.join(conds))} -Ou" if conds else ""
-    _sh(f"bcftools view -r {_q(chrom)} -S {_q(names)} -Ou {_q(files[0])} "
-        f"| bcftools reheader -s {_q(rename)}{filt} | bcftools view -Ob -o {_q(out)}")
-    names.unlink()
-    rename.unlink()
+    try:
+        _sh(f"bcftools view -r {_q(chrom)} -S {_q(names)} -Ou {_q(files[0])} "
+            f"| bcftools reheader -s {_q(rename)}{filt} | bcftools view -Ob -o {_q(out)}")
+    finally:
+        names.unlink(missing_ok=True)
+        rename.unlink(missing_ok=True)
     _index(out)
 
 
@@ -122,7 +124,8 @@ def filtered(cfg: dict, name: str, chrom: str, src: Path, out: Path) -> None:
     mask = f"-T {_q(mask_bed(cfg, 'global', chrom))} " if p["mask"] else ""
     _sh(f"bcftools view {mask}-Ou {_q(src)} "
         f"| bcftools +fill-tags -Ou -- -t AN,AC,MAF,F_MISSING "
-        f"| bcftools view -i 'MAF>={p['maf']} && F_MISSING<={p['max_missing']}' -Ob -o {_q(out)}")
+        f"| bcftools view -i {_q(f'MAF>={float(p['maf'])} && F_MISSING<={float(p['max_missing'])}')} "
+        f"-Ob -o {_q(out)}")
 
 
 def finalize(cfg: dict, name: str, chrom: str, src: Path, out: Path) -> None:
@@ -183,9 +186,11 @@ def group_stage(cfg: dict, group: str, chrom: str, kind: str, masked: bool,
     else:
         sel = f"-V {NON_SNP} -f 'PASS,.'"
         keep = "AC>0"
-    _sh(f"bcftools view -S {_q(names)} {mask}{sel} -Ou {_q(src)} "
-        f"| bcftools +fill-tags -Ou -- -t AN,AC | bcftools view -i {_q(keep)} -Ob -o {_q(out)}")
-    names.unlink()
+    try:
+        _sh(f"bcftools view -S {_q(names)} {mask}{sel} -Ou {_q(src)} "
+            f"| bcftools +fill-tags -Ou -- -t AN,AC | bcftools view -i {_q(keep)} -Ob -o {_q(out)}")
+    finally:
+        names.unlink(missing_ok=True)
     _index(out)
 
 

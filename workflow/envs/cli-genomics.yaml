@@ -2,6 +2,9 @@ name: moira-cli-genomics
 channels: [conda-forge, bioconda]
 dependencies:
   - python>=3.11
+  - numpy
+  - pyyaml
+  - jsonschema
   - bcftools
   - htslib
   - plink2

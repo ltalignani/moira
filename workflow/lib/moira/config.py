@@ -1,6 +1,7 @@
 """Dataset config validation. Fail fast, name the problem, never echo secrets."""
 from __future__ import annotations
 
+import copy
 import re
 import subprocess
 import sys
@@ -13,7 +14,7 @@ from .analyses import ANALYSES
 
 SCHEMA_PATH = Path(__file__).resolve().parents[2] / "schemas" / "config.schema.yaml"
 SECRET_KEY = re.compile(r"(api[_-]?key|secret|token|password)", re.I)
-SECRET_VALUE = re.compile(r"\b(sk-[A-Za-z0-9_-]{8,}|[A-Za-z0-9]{32,})\b")
+SECRET_VALUE = re.compile(r"^sk-[A-Za-z0-9_-]{8,}")
 
 
 class ConfigError(Exception):
@@ -44,7 +45,7 @@ def _find_secrets(node, path=()) -> list[str]:
     elif isinstance(node, list):
         for i, v in enumerate(node):
             found.extend(_find_secrets(v, (*path, i)))
-    elif isinstance(node, str) and SECRET_VALUE.search(node) and node.startswith("sk-"):
+    elif isinstance(node, str) and SECRET_VALUE.match(node):
         found.append(_dotted(path))
     return found
 
@@ -84,6 +85,8 @@ def problems(cfg: dict) -> list[str]:
         for param in spec.get("species", []):
             if param not in species:
                 out.append(f"analysis '{name}' requires species.{param}, which is not set")
+        if name == "gone2" and isinstance(species.get("recombination_rate"), dict):
+            out.append("analysis 'gone2' needs a constant species.recombination_rate, not a genetic map")
         for dotted in spec.get("needs", []):
             if _get(cfg, dotted) in (None, [], {}):
                 out.append(f"analysis '{name}' requires {dotted}, which is not set")
@@ -130,7 +133,7 @@ def validate(cfg: dict, check_binaries: bool = True) -> dict:
         errs = check_tools(cfg)
     if errs:
         raise ConfigError("Invalid Moira configuration:\n  - " + "\n  - ".join(errs))
-    cfg = dict(cfg)
+    cfg = copy.deepcopy(cfg)
     cfg.setdefault("min_group_size", 8)
     cfg["input"]["vcf"].setdefault("sites", "all")
     cfg["input"]["vcf"].setdefault("phased", False)
