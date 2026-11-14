@@ -1,6 +1,9 @@
 # Diversity: pi, Watterson theta and Tajima's D (more analyses follow in later tickets).
+# Uses _FIG_FORMATS from structure.smk, included before this file.
 from moira import pi_theta_tajima as moira_ptt
-from moira.mask import use_mask
+import shlex
+
+from moira.mask import mask_path, use_mask
 
 PTT_DIR = RESULTS / "diversity" / "pi_theta_tajima"
 PTT_SCRIPT = Path(workflow.basedir) / "scripts" / "diversity_pi_theta_tajima.py"
@@ -14,8 +17,10 @@ if "pi_theta_tajima" in config["analyses"]:
     for _msg in moira_groups.policy_messages("pi_theta_tajima", GROUPS, config["min_group_size"]):
         logger.warning(_msg)
     if not PTT_MASKED:
+        _denominator = ("the length of region set '" + moira_ptt.settings(config)["region_set"] + "'"
+                        if moira_ptt.settings(config).get("region_set") else "chromosome length")
         logger.warning("pi_theta_tajima: no callable mask (params.pi_theta_tajima.use_mask is false); "
-                       "windows are genomic windows and chromosome length is the denominator")
+                       f"windows are plain genomic windows and {_denominator} is the denominator")
     PTT_CHROMS = moira_ptt.selected_chromosomes(config)
     PTT_GROUPS = list(GROUPS)
     PTT_FIGURES = [PTT_DIR / "figures" / f"pi_theta_tajima_{s}.{e}" for s in moira_ptt.STATS for e in _FIG_FORMATS]
@@ -25,7 +30,8 @@ else:
 
 
 def ptt_mask(wildcards):
-    return [MASK_DIR / "groups" / wildcards.group / f"{wildcards.chrom}.callable.bed.gz"] if PTT_MASKED else []
+    m = mask_path(config, "pi_theta_tajima", wildcards.chrom, wildcards.group)
+    return [m] if m else []
 
 
 rule diversity_pi_theta_tajima_compute:
@@ -37,7 +43,7 @@ rule diversity_pi_theta_tajima_compute:
     params:
         cfg=cfg_json("params", "regions", "input"),
         script=PTT_SCRIPT,
-        mask=lambda wc, input: f"--mask {input.mask[0]}" if input.mask else "",
+        mask=lambda wc, input: f"--mask {shlex.quote(str(input.mask[0]))}" if input.mask else "",
     log:
         RESULTS / "logs" / "diversity_pi_theta_tajima_compute" / "{group}.{chrom}.log",
     conda:

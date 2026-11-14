@@ -64,15 +64,14 @@ def callable_array(bed_gz, length):
 
 def window_stats(sites):
     """sites: list of allele-count lists (one per site, called alleles only)."""
-    mpd, seg, n_max = 0.0, 0, 0
+    mpd, seg = 0.0, 0
     for counts in sites:
         n = sum(counts)
         if n < 2:
             continue
-        n_max = max(n_max, n)
         mpd += (n * n - sum(c * c for c in counts)) / (n * (n - 1))
         seg += sum(1 for c in counts if c > 0) > 1
-    return mpd, seg, n_max
+    return mpd, seg
 
 
 def tajima(mpd, s, n):
@@ -105,6 +104,9 @@ def test_window_statistics_match_an_independent_computation(div, synthetic):
             ok = callable_array(results(cfg) / "prep" / "mask" / "groups" / group / f"{chrom}.callable.bed.gz",
                                 lengths[chrom])
             pos, alleles = geno[chrom]
+            # number of sampled chromosomes: the largest over the chromosome's callable variants
+            n = max(sum(1 for i in cols for a in gts[i] if a != ".")
+                    for p_, gts in zip(pos, alleles) if ok[p_])
             for r in (r for r in rows if r["chrom"] == chrom):
                 start, end = int(r["start"]), int(r["end"])
                 n_bases = int(ok[start:end + 1].sum())
@@ -114,7 +116,7 @@ def test_window_statistics_match_an_independent_computation(div, synthetic):
                     if start <= p_ <= end and ok[p_]:
                         called = [a for i in cols for a in gts[i] if a != "."]
                         sites.append([called.count(x) for x in set(called)])
-                mpd, s, n = window_stats(sites)
+                mpd, s = window_stats(sites)
                 assert float(r["pi"]) == pytest.approx(mpd / n_bases, rel=1e-9)
                 assert float(r["theta"]) == pytest.approx(s / sum(1 / i for i in range(1, n)) / n_bases, rel=1e-9)
                 if s >= 3:
@@ -132,6 +134,11 @@ def test_diversity_agrees_with_the_simulated_demography(div):
         rows = table(results(cfg) / "diversity" / "pi_theta_tajima" / f"{g}.windows.tsv")
         pi = np.mean([float(r["pi"]) for r in rows])
         assert 0.5 * e < pi < 2 * e, (g, pi, e)
+        # constant sizes since the split: close to neutral expectations, theta near pi and D near 0
+        theta = np.mean([float(r["theta"]) for r in rows])
+        assert 0.7 < theta / pi < 1.3, (g, theta, pi)
+        d = np.mean([float(r["tajima_d"]) for r in rows if r["tajima_d"]])
+        assert -1 < d < 1, (g, d)
 
 
 def test_boxplots_per_statistic(div):
@@ -152,11 +159,32 @@ def test_small_groups_are_computed_with_a_warning(run_snakemake, synthetic, tmp_
     assert "pi_theta_tajima: group 'popA' has 10 samples (< 20); results are computed" in res.stdout + res.stderr
 
 
+def test_a_chromosome_without_variants_gives_zero_diversity(tmp_path):
+    import subprocess
+    from moira.pi_theta_tajima import compute
+    ref = tmp_path / "ref.fa"
+    ref.write_text(">c1\n" + "A" * 300 + "\n")
+    (tmp_path / "ref.fa.fai").write_text("c1\t300\t4\t300\t301\n")
+    vcf = tmp_path / "empty.vcf"
+    vcf.write_text("##fileformat=VCFv4.2\n##contig=<ID=c1,length=300>\n"
+                   "##INFO=<ID=AN,Number=1,Type=Integer,Description=\"n\">\n"
+                   "##INFO=<ID=AC,Number=A,Type=Integer,Description=\"c\">\n"
+                   "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n")
+    bcf = tmp_path / "empty.bcf"
+    subprocess.run(["bcftools", "view", "-Ob", "-o", str(bcf), str(vcf)], check=True)
+    out = tmp_path / "out.tsv"
+    compute({"input": {"reference": str(ref)}, "params": {"pi_theta_tajima": {"window_bp": 100}}},
+            "c1", bcf, None, out)
+    rows = table(out)
+    assert len(rows) == 3
+    assert all(float(r["pi"]) == 0 and float(r["theta"]) == 0 and r["tajima_d"] == "" for r in rows)
+    assert [int(r["n_bases"]) for r in rows] == [100, 100, 100]
+
+
 def test_without_mask_a_warning_is_given_and_chromosome_length_is_the_denominator(run_snakemake, synthetic, tmp_path):
     cfg, p = make_cfg(tmp_path, synthetic, use_mask=False)
     res = run_snakemake(p)
     assert res.returncode == 0, res.stdout + res.stderr
     assert "pi_theta_tajima: no callable mask" in res.stdout + res.stderr
     rows = table(results(cfg) / "diversity" / "pi_theta_tajima" / "popB.windows.tsv")
-    full = [r for r in rows if int(r["end"]) - int(r["start"]) + 1 == WINDOW]
-    assert full and all(int(r["n_bases"]) == WINDOW for r in full)
+    assert rows and all(int(r["end"]) - int(r["start"]) + 1 == WINDOW == int(r["n_bases"]) for r in rows)

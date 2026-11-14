@@ -49,15 +49,18 @@ def validate(cfg: dict) -> None:
 
 
 def allele_counts(bcf: Path) -> tuple[np.ndarray, np.ndarray]:
-    """Positions and allele counts (REF first) of the group stage, from its AN/AC tags."""
-    out = subprocess.run(["bcftools", "query", "-f", "%POS\t%AN\t%AC\n", str(bcf)],
-                         capture_output=True, text=True, check=True).stdout
+    """Positions and allele counts (REF first) of the group stage, from its AN/AC
+    tags, read line by line from bcftools."""
     pos, rows = [], []
-    for line in out.splitlines():
-        p, an, ac = line.split("\t")
-        alt = [int(x) for x in ac.split(",")]
-        pos.append(int(p))
-        rows.append([int(an) - sum(alt), *alt])
+    with subprocess.Popen(["bcftools", "query", "-f", "%POS\t%AN\t%AC\n", str(bcf)],
+                          stdout=subprocess.PIPE, text=True) as proc:
+        for line in proc.stdout:
+            p, an, ac = line.rstrip("\n").split("\t")
+            alt = [int(x) for x in ac.split(",")]
+            pos.append(int(p))
+            rows.append((int(an) - sum(alt), *alt))
+    if proc.returncode != 0:
+        raise RuntimeError(f"bcftools query failed on {bcf}")
     width = max((len(r) for r in rows), default=2)
     ac = np.zeros((len(rows), width), dtype="i4")
     for i, r in enumerate(rows):
@@ -76,8 +79,10 @@ def callable_windows(accessible: np.ndarray, size: int) -> np.ndarray:
 
 
 def genomic_windows(length: int, size: int) -> np.ndarray:
-    starts = np.arange(1, length + 1, size)
-    return np.column_stack([starts, np.minimum(starts + size - 1, length)])
+    """[start, end] windows of `size` bases; the incomplete last window is dropped,
+    as with callable windows."""
+    starts = np.arange(1, length - size + 2, size)
+    return np.column_stack([starts, starts + size - 1]).astype("i8")
 
 
 def compute(cfg: dict, chrom: str, bcf: Path, mask: Path | None, out: Path) -> None:
@@ -104,9 +109,16 @@ def compute(cfg: dict, chrom: str, bcf: Path, mask: Path | None, out: Path) -> N
             print(f"WARNING: pi_theta_tajima: {chrom} has fewer than {size} callable bases; no window",
                   file=sys.stderr)
             return
-        pi, _w, n_bases, counts = allel2.windowed_diversity(pos, ac, windows=windows, is_accessible=accessible)
-        theta, _w, _n, _c = allel2.windowed_watterson_theta(pos, ac, windows=windows, is_accessible=accessible)
-        d, _w, _c = allel2.windowed_tajima_d(pos, ac, windows=windows, min_sites=3)
+        if len(pos) == 0:  # no variant in this group and chromosome: no diversity, D undefined
+            n_bases = np.array([accessible[a - 1:b].sum() if accessible is not None else b - a + 1
+                                for a, b in windows])
+            counts = np.zeros(len(windows), dtype=int)
+            pi, theta = np.zeros(len(windows)), np.zeros(len(windows))
+            d = np.full(len(windows), np.nan)
+        else:
+            pi, _w, n_bases, counts = allel2.windowed_diversity(pos, ac, windows=windows, is_accessible=accessible)
+            theta, _w, _n, _c = allel2.windowed_watterson_theta(pos, ac, windows=windows, is_accessible=accessible)
+            d, _w, _c = allel2.windowed_tajima_d(pos, ac, windows=windows, min_sites=3)
         for i, (a, b) in enumerate(windows):
             vals = [pi[i], theta[i], d[i]]
             fh.write("\t".join([chrom, str(a), str(b), str(int(n_bases[i])), str(int(counts[i])),
