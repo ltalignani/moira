@@ -9,7 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .config import ConfigError
+from . import params
 from .figures import (MARKERS, assign_colors, fig_cfg, new_figure, read_colors,
                       save_figure, set_title)
 
@@ -17,26 +17,15 @@ N_COMPONENTS = 10
 
 
 def settings(cfg: dict) -> dict:
-    return {"profile": "pca", "n_components": N_COMPONENTS, "scaler": "patterson",
-            **((cfg.get("params") or {}).get("pca") or {})}
+    return params.settings(cfg, "pca", {"profile": "pca", "n_components": N_COMPONENTS, "scaler": "patterson"})
 
 
 def selected_chromosomes(cfg: dict) -> list[str]:
-    chroms = cfg["genome"]["chromosomes"]
-    return settings(cfg).get("chromosomes") or [c for c, v in chroms.items() if v["type"] == "autosome"]
+    return params.selected_chromosomes(cfg, settings(cfg))
 
 
 def validate(cfg: dict) -> None:
-    s, problems = settings(cfg), []
-    for c in s.get("chromosomes") or []:
-        if c not in cfg["genome"]["chromosomes"]:
-            problems.append(f"params.pca.chromosomes: '{c}' is not in genome.chromosomes")
-    rs = s.get("region_set")
-    if rs and rs not in (cfg.get("regions") or {}):
-        problems.append(f"params.pca.region_set: unknown region set '{rs}' "
-                        f"(defined: {', '.join(cfg.get('regions') or {}) or 'none'})")
-    if problems:
-        raise ConfigError("Invalid Moira configuration:\n  - " + "\n  - ".join(problems))
+    params.raise_if(params.problems(cfg, "pca", settings(cfg)))
 
 
 def _read_meta(cfg: dict) -> dict[str, dict]:

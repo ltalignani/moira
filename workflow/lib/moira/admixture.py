@@ -19,7 +19,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .config import ConfigError
+from . import params
 from .seeds import derive_seed, global_seed
 
 DEFAULTS = {"profile": "admixture", "subsets": 10, "subset_size": 100_000, "replicates": 10,
@@ -27,34 +27,21 @@ DEFAULTS = {"profile": "admixture", "subsets": 10, "subset_size": 100_000, "repl
 
 
 def settings(cfg: dict) -> dict:
-    return {**DEFAULTS, **((cfg.get("params") or {}).get("admixture") or {})}
+    return params.settings(cfg, "admixture", DEFAULTS)
 
 
 def selected_chromosomes(cfg: dict) -> list[str]:
-    chroms = cfg["genome"]["chromosomes"]
-    return settings(cfg).get("chromosomes") or [c for c, v in chroms.items() if v["type"] == "autosome"]
+    return params.selected_chromosomes(cfg, settings(cfg))
 
 
 def validate(cfg: dict) -> None:
-    s, problems = settings(cfg), []
-    for key in ("subsets", "subset_size", "replicates", "k_min", "k_max"):
-        if not isinstance(s[key], int) or isinstance(s[key], bool) or s[key] < 1:
-            problems.append(f"params.admixture.{key}: must be a positive integer (got {s[key]!r})")
-    if not isinstance(s["retries"], int) or isinstance(s["retries"], bool) or s["retries"] < 0:
-        problems.append(f"params.admixture.retries: must be an integer >= 0 (got {s['retries']!r})")
-    if not problems and s["k_min"] > s["k_max"]:
-        problems.append(f"params.admixture: k_min ({s['k_min']}) is larger than k_max ({s['k_max']})")
-    f = s["min_success_fraction"]
-    if not isinstance(f, (int, float)) or isinstance(f, bool) or not 0 < f <= 1:
-        problems.append(f"params.admixture.min_success_fraction: must be in (0, 1] (got {f!r})")
-    for c in s.get("chromosomes") or []:
-        if c not in cfg["genome"]["chromosomes"]:
-            problems.append(f"params.admixture.chromosomes: '{c}' is not in genome.chromosomes")
-    rs = s.get("region_set")
-    if rs and rs not in (cfg.get("regions") or {}):
-        problems.append(f"params.admixture.region_set: unknown region set '{rs}'")
-    if problems:
-        raise ConfigError("Invalid Moira configuration:\n  - " + "\n  - ".join(problems))
+    s = settings(cfg)
+    found = params.problems(cfg, "admixture", s,
+                            positive=("subsets", "subset_size", "replicates", "k_min", "k_max"),
+                            non_negative=("retries",), fractions={"min_success_fraction": (0, 1, True)})
+    if not found and s["k_min"] > s["k_max"]:
+        found.append(f"params.admixture: k_min ({s['k_min']}) is larger than k_max ({s['k_max']})")
+    params.raise_if(found)
 
 
 def runs(cfg: dict) -> list[tuple[int, int, int]]:

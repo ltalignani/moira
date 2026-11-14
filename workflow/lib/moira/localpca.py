@@ -17,7 +17,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .config import ConfigError
+from . import params
 from .figures import OKABE_ITO, new_figure, save_figure, set_title
 
 DEFAULTS = {"profile": "localpca", "window_snps": 1000, "npc": 2, "nmds": 10,
@@ -25,26 +25,17 @@ DEFAULTS = {"profile": "localpca", "window_snps": 1000, "npc": 2, "nmds": 10,
 
 
 def settings(cfg: dict) -> dict:
-    return {**DEFAULTS, **((cfg.get("params") or {}).get("localpca") or {})}
+    return params.settings(cfg, "localpca", DEFAULTS)
 
 
 def selected_chromosomes(cfg: dict) -> list[str]:
-    chroms = cfg["genome"]["chromosomes"]
-    return settings(cfg).get("chromosomes") or [c for c, v in chroms.items() if v["type"] == "autosome"]
+    return params.selected_chromosomes(cfg, settings(cfg))
 
 
 def validate(cfg: dict) -> None:
-    s, problems = settings(cfg), []
-    for c in s.get("chromosomes") or []:
-        if c not in cfg["genome"]["chromosomes"]:
-            problems.append(f"params.localpca.chromosomes: '{c}' is not in genome.chromosomes")
-    for key in ("window_snps", "npc", "nmds", "n_corners"):
-        if not isinstance(s[key], int) or isinstance(s[key], bool) or s[key] < 1:
-            problems.append(f"params.localpca.{key}: must be a positive integer (got {s[key]!r})")
-    if not isinstance(s["corner_prop"], (int, float)) or not 0 < s["corner_prop"] < 1:
-        problems.append(f"params.localpca.corner_prop: must be between 0 and 1 (got {s['corner_prop']!r})")
-    if problems:
-        raise ConfigError("Invalid Moira configuration:\n  - " + "\n  - ".join(problems))
+    params.raise_if(params.problems(cfg, "localpca", settings(cfg),
+                                    positive=("window_snps", "npc", "nmds", "n_corners"),
+                                    fractions={"corner_prop": (0, 1, False)}))
 
 
 # ---- genotype matrix for R ----------------------------------------------------------------

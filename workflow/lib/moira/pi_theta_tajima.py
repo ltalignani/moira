@@ -16,7 +16,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .config import ConfigError
+from . import params
 from .inputcheck import _read_fai
 from .mask import load_bool_array
 
@@ -25,27 +25,15 @@ STATS = ("pi", "theta", "tajima_d")
 
 
 def settings(cfg: dict) -> dict:
-    return {**DEFAULTS, **((cfg.get("params") or {}).get("pi_theta_tajima") or {})}
+    return params.settings(cfg, "pi_theta_tajima", DEFAULTS)
 
 
 def selected_chromosomes(cfg: dict) -> list[str]:
-    chroms = cfg["genome"]["chromosomes"]
-    return settings(cfg).get("chromosomes") or [c for c, v in chroms.items() if v["type"] == "autosome"]
+    return params.selected_chromosomes(cfg, settings(cfg))
 
 
 def validate(cfg: dict) -> None:
-    s, problems = settings(cfg), []
-    w = s["window_bp"]
-    if not isinstance(w, int) or isinstance(w, bool) or w < 1:
-        problems.append(f"params.pi_theta_tajima.window_bp: must be a positive integer (got {w!r})")
-    for c in s.get("chromosomes") or []:
-        if c not in cfg["genome"]["chromosomes"]:
-            problems.append(f"params.pi_theta_tajima.chromosomes: '{c}' is not in genome.chromosomes")
-    rs = s.get("region_set")
-    if rs and rs not in (cfg.get("regions") or {}):
-        problems.append(f"params.pi_theta_tajima.region_set: unknown region set '{rs}'")
-    if problems:
-        raise ConfigError("Invalid Moira configuration:\n  - " + "\n  - ".join(problems))
+    params.raise_if(params.problems(cfg, "pi_theta_tajima", settings(cfg), positive=("window_bp",)))
 
 
 def allele_counts(bcf: Path) -> tuple[np.ndarray, np.ndarray]:
