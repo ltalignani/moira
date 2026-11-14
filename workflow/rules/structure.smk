@@ -1,4 +1,5 @@
-# Structure: PCA (more analyses follow in later tickets).
+# Structure: PCA and local PCA (more analyses follow in later tickets).
+from moira import localpca as moira_localpca
 from moira import pca as moira_pca
 
 PCA_DIR = RESULTS / "structure" / "pca"
@@ -73,8 +74,6 @@ rule structure_pca_figures:
 
 
 # ---- Local PCA (lostruct) -------------------------------------------------------------
-from moira import localpca as moira_localpca
-
 LOSTRUCT_COMMIT = "93ad59309151e44d2d3d0d7748cdc92f6121f564"
 LPCA_DIR = RESULTS / "structure" / "localpca"
 LPCA_SCRIPT = Path(workflow.basedir) / "scripts" / "structure_localpca.py"
@@ -88,7 +87,7 @@ if "localpca" in config["analyses"]:
         raise WorkflowError(str(exc))
     LPCA_CHROMS = moira_localpca.selected_chromosomes(config)
     LPCA_FIGURES = [LPCA_DIR / "figures" / f"localpca_{w}_{c}.{e}"
-                    for c in LPCA_CHROMS for w in ("along_genome", "scatter") for e in _FIG_FORMATS]
+                    for c in LPCA_CHROMS for w in moira_localpca.FIGURES for e in _FIG_FORMATS]
     TARGETS += [LPCA_DIR / "localpca_mds.tsv", LPCA_DIR / "localpca_outlier_regions.tsv", *LPCA_FIGURES]
 else:
     LPCA_CHROMS, LPCA_FIGURES = [], []

@@ -11,6 +11,7 @@ import argparse
 import csv
 import gzip
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -47,22 +48,23 @@ def validate(cfg: dict) -> None:
 
 
 # ---- genotype matrix for R ----------------------------------------------------------------
-def write_genotypes(zarr_path: Path, out: Path) -> None:
+def write_genotypes(zarr_path: Path, out: Path, block: int = 20000) -> None:
     """pos + one alternate-allele count column per sample (NA when missing), gzipped."""
     import zarr
 
     root = zarr.open(str(zarr_path), mode="r")
     pos = np.asarray(root["variants/POS"][:])
-    gt = np.asarray(root["calldata/GT"][:])
+    gt_store = root["calldata/GT"]
     samples = [str(x) for x in root["samples"][:]]
-    missing = (gt < 0).any(axis=2)
-    dosage = np.where(gt > 0, 1, 0).sum(axis=2)
     out.parent.mkdir(parents=True, exist_ok=True)
     with gzip.open(out, "wt") as fh:
         fh.write("\t".join(["pos", *samples]) + "\n")
-        for i in range(len(pos)):
-            vals = ["NA" if m else str(d) for d, m in zip(dosage[i], missing[i])]
-            fh.write(f"{pos[i]}\t" + "\t".join(vals) + "\n")
+        for lo in range(0, len(pos), block):  # by blocks of variants: memory stays bounded
+            gt = np.asarray(gt_store[lo:lo + block])
+            dosage = (gt > 0).sum(axis=2, dtype=np.int8).astype(str)
+            dosage[(gt < 0).any(axis=2)] = "NA"
+            lines = np.column_stack([pos[lo:lo + block].astype(str), dosage])
+            fh.write("".join("\t".join(row) + "\n" for row in lines))
 
 
 # ---- outlier regions ------------------------------------------------------------------------
@@ -94,14 +96,14 @@ def _read(path: Path) -> list[dict]:
 
 
 def gather(mds_files: list[Path], out_mds: Path, out_regions: Path) -> None:
-    rows, header = [], None
+    rows = []
     for f in mds_files:
-        part = _read(f)
-        if part and header is None:
-            header = list(part[0])
-        rows += part
-    if header is None:
+        rows += _read(f)
+    if not rows:
         raise SystemExit("local PCA produced no windows (lower params.localpca.window_snps?)")
+    # chromosomes with few windows have fewer MDS axes: the table carries the widest set
+    n_axes = max(int(c[3:]) for r in rows for c in r if re.fullmatch(r"MDS\d+", c))
+    header = ["chrom", "window", "start", "end", "n_snps", *(f"MDS{i}" for i in range(1, n_axes + 1)), "corner"]
     out_mds.parent.mkdir(parents=True, exist_ok=True)
     with open(out_mds, "w") as fh:
         fh.write("\t".join(header) + "\n")
@@ -119,8 +121,11 @@ def _corner_colors(corners: list[str]) -> list[str]:
     return [OKABE_ITO[(int(c) - 1) % len(OKABE_ITO)] if c else "#BBBBBB" for c in corners]
 
 
+FIGURES = ("along_genome_MDS1", "along_genome_MDS2", "scatter")
+
+
 def _empty_figures(cfg: dict, chrom: str, figdir: Path) -> None:
-    for what in ("along_genome", "scatter"):
+    for what in FIGURES:
         fig, ax = new_figure("single", height_mm=40)
         ax.text(0.5, 0.5, f"{chrom}: too few windows for local PCA", ha="center", va="center",
                 transform=ax.transAxes)
@@ -132,23 +137,22 @@ def plot(cfg: dict, mds: Path, figdir: Path, chroms: list[str]) -> None:
     rows = _read(mds)
     for chrom in chroms:
         mine = [r for r in rows if r["chrom"] == chrom]
-        if len(mine) < 2 or "MDS2" not in mine[0]:
+        if len(mine) < 2 or not all(r.get("MDS2") for r in mine):
             _empty_figures(cfg, chrom, figdir)
             continue
         mid = [(int(r["start"]) + int(r["end"])) / 2 / 1e6 for r in mine]
         corners = [r["corner"] for r in mine]
         colors = _corner_colors(corners)
-        axes = ["MDS1", "MDS2"]
-
-        fig, axs = new_figure("double", height_mm=35 * len(axes), nrows=len(axes), sharex=True, squeeze=False)
-        for ax, col in zip(axs[:, 0], axes):
-            ax.scatter(mid, [float(r[col]) for r in mine], c=colors, s=4, linewidths=0)
+        for col in ("MDS1", "MDS2"):  # one figure per axis
+            fig, ax = new_figure("double", height_mm=45)
+            values = [float(r[col]) for r in mine]
+            ax.scatter(mid, values, c=colors, s=4, linewidths=0)
             ax.set_ylabel(col)
-        axs[-1, 0].set_xlabel(f"{chrom} position (Mb)")
-        set_title(axs[0, 0], f"Local PCA along {chrom}", cfg)
-        save_figure(fig, figdir, f"localpca_along_genome_{chrom}",
-                    {"window": [r["window"] for r in mine], "mid_mb": mid,
-                     **{c: [r[c] for r in mine] for c in axes}, "corner": corners}, cfg)
+            ax.set_xlabel(f"{chrom} position (Mb)")
+            set_title(ax, f"Local PCA {col} along {chrom}", cfg)
+            save_figure(fig, figdir, f"localpca_along_genome_{col}_{chrom}",
+                        {"window": [r["window"] for r in mine], "mid_mb": mid, col: values,
+                         "corner": corners}, cfg)
 
         fig, ax = new_figure("single", height_mm=80)
         x, y = [float(r["MDS1"]) for r in mine], [float(r["MDS2"]) for r in mine]

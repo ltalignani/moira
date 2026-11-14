@@ -23,5 +23,5 @@ analyses: []        # e.g. [pca, localpca, fst, gone2]
 #     corner_prop: 0.09     # share of windows closest to each MDS1-MDS2 corner (outliers)
 #     n_corners: 3
 #     chromosomes: []       # default: all autosomes
-#     r_library: /path/to/R # where lostruct is installed (default: <scratch>/R)
+#     r_library: /path/to/R # lostruct goes in <r_library>/lostruct-<commit> (default r_library: <scratch>/R)
 seed: 42

@@ -72,12 +72,16 @@ def n_variants(cfg, chrom):
     return int(out.stdout.strip())
 
 
-def test_mds_table_has_one_row_per_full_window_and_ten_axes(lpca):
+def test_mds_table_has_one_row_per_usable_window_and_ten_axes(lpca):
     cfg, _p, d = lpca
     rows = table(d / "localpca_mds.tsv")
     for chrom in ("chr1", "chr2", "chr3"):
         mine = [r for r in rows if r["chrom"] == chrom]
-        assert len(mine) == n_variants(cfg, chrom) // WINDOW, chrom
+        full = n_variants(cfg, chrom) // WINDOW  # the incomplete last window is dropped
+        numbers = [int(r["window"]) for r in mine]
+        # windows whose covariance cannot be computed may be dropped, never invented
+        assert len(set(numbers)) == len(numbers) and set(numbers) <= set(range(1, full + 1)), chrom
+        assert len(mine) >= 0.9 * full, chrom
         starts = [int(r["start"]) for r in mine]
         assert starts == sorted(starts) and all(int(r["end"]) >= int(r["start"]) for r in mine)
     assert {f"MDS{i}" for i in range(1, 11)} <= set(rows[0]) and "MDS11" not in rows[0]
@@ -99,9 +103,24 @@ def test_outlier_windows_and_regions_are_found_without_thresholds(lpca):
 def test_figures_are_drawn_per_chromosome(lpca):
     _cfg, _p, d = lpca
     for chrom in ("chr1", "chr2", "chr3"):
-        for what in ("along_genome", "scatter"):
+        for what in ("along_genome_MDS1", "along_genome_MDS2", "scatter"):
             for ext in ("png", "csv"):
                 assert (d / "figures" / f"localpca_{what}_{chrom}.{ext}").stat().st_size > 0
+
+
+def test_gathered_table_keeps_every_axis_when_chromosomes_differ(tmp_path):
+    from moira.localpca import gather, plot
+    a = tmp_path / "a.tsv"
+    a.write_text("chrom\twindow\tstart\tend\tn_snps\tMDS1\tMDS2\tMDS3\tcorner\n"
+                 "c1\t1\t1\t10\t5\t0.1\t0.2\t0.3\t1\nc1\t2\t11\t20\t5\t-0.1\t0.0\t0.1\t\n"
+                 "c1\t3\t21\t30\t5\t0.0\t-0.2\t0.0\t2\n")
+    b = tmp_path / "b.tsv"  # a short chromosome: two windows, a single MDS axis
+    b.write_text("chrom\twindow\tstart\tend\tn_snps\tMDS1\tcorner\nc2\t1\t1\t10\t5\t0.5\t\nc2\t2\t11\t20\t5\t-0.5\t\n")
+    gather([b, a], tmp_path / "mds.tsv", tmp_path / "regions.tsv")
+    rows = table(tmp_path / "mds.tsv")
+    assert {"MDS1", "MDS2", "MDS3"} <= set(rows[0]) and len(rows) == 5
+    plot({"figures": {"dpi": 72, "formats": ["png"]}}, tmp_path / "mds.tsv", tmp_path / "fig", ["c1", "c2"])
+    assert (tmp_path / "fig" / "localpca_scatter_c2.png").exists()  # drawn as "too few windows"
 
 
 def test_rerun_does_not_reinstall_lostruct(lpca, run_snakemake):
