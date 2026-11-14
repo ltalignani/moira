@@ -323,7 +323,18 @@ ROH_MASKED = use_mask(config, "roh")
 GROUP_OF = {c: g for g, members in GROUPS.items() for c in members}
 ROH_SAMPLES, ROH_CHROMS, ROH_FIGURES = [], [], []
 
+
+def roh_mem_mb(wildcards, attempt):
+    """The HMM keeps per-base arrays: about 0.1 GB per Mb of the longest analysed
+    chromosome (scikit-allel2 documents ~4 GB for 50 Mb), at least 4 GB."""
+    from moira.inputcheck import _read_fai
+    longest = max((_read_fai(Path(config["input"]["reference"]))[c] for c in ROH_CHROMS), default=0)
+    return max(4000, int(longest / 1e6 * 100)) * attempt
+
 if enable_analysis("roh", moira_roh):
+    if not ROH_MASKED:
+        logger.warning("roh: no callable mask (params.roh.use_mask is false); every base counts as "
+                       "callable and chromosome length is the FROH denominator")
     ROH_SAMPLES = sorted(GROUP_OF)
     ROH_CHROMS = moira_roh.selected_chromosomes(config)
     ROH_FIGURES = [ROH_DIR / "figures" / f"roh_froh.{e}" for e in _FIG_FORMATS]
@@ -357,7 +368,7 @@ rule diversity_roh_sample:
         "../envs/python-popgen.yaml"
     threads: 1
     resources:
-        mem_mb=lambda wc, attempt: 8000 * attempt,
+        mem_mb=roh_mem_mb,
     benchmark:
         RESULTS / "benchmarks" / "diversity_roh_sample" / "{sample}.tsv"
     shell:
@@ -398,7 +409,7 @@ rule diversity_roh_figures:
     output:
         ROH_FIGURES,
     params:
-        cfg=cfg_json("figures"),
+        cfg=cfg_json("figures", "seed"),
         script=ROH_SCRIPT,
         outdir=ROH_DIR,
         figdir=ROH_DIR / "figures",

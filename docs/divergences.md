@@ -12,7 +12,10 @@ why, and how the two are compared instead of numerically.
 **What:** the standard error of doubleton sharing comes from a bootstrap over individuals instead of the standard error of the mean over pairs of individuals. **Why:** pairs share individuals, so they are not independent and the legacy SEM understated the uncertainty. **Compare:** same means; Moira's standard errors are expected to be larger.
 
 ## weighted-froh
-**What:** FROH = total ROH length / callable length of the analysed regions. **Why:** the legacy value divided by a length that ignored the callable mask. **Compare:** per-sample correlation, expected offset.
+**What:** FROH = callable bases inside ROH / callable bases of the analysed regions, summed over chromosomes (one ratio per sample). **Why:** the legacy value averaged per-region values whose lengths ignored the callable mask, so numerator and denominator were not measured on the same bases. **Compare:** per-sample correlation, expected offset.
+
+## roh-missing-genotypes
+**What:** a sample's missing genotypes are inaccessible to the ROH model instead of being read as homozygous. **Why:** the legacy call let missing data look like long homozygous stretches. **Compare:** per-sample FROH correlation; Moira expected lower where missingness is high.
 
 ## shared-baypass-covariance
 **What:** one covariance matrix (Omega) estimated once on a thinned genome-wide set and reused per chromosome. **Why:** per-chromosome matrices were dominated by an inversion. **Compare:** correlation of contrast statistics.

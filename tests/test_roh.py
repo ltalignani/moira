@@ -100,20 +100,27 @@ def test_froh_is_roh_length_over_callable_length(roh):
     rows = table(roh_dir(cfg) / "froh.tsv")
     assert len(rows) == 30 and {r["group"] for r in rows} == {"popA", "popB", "popC"}
     for r in rows:
-        length = sum(int(s["length"]) for s in segs if s["code"] == r["code"])
-        callable_bp = sum(callable_length(mask / r["group"] / f"{c}.callable.bed.gz") for c in ("chr1", "chr2", "chr3"))
-        assert int(r["roh_length"]) == length and int(r["callable_length"]) == callable_bp
-        assert float(r["froh"]) == pytest.approx(length / callable_bp, rel=1e-9)
+        mine = [s for s in segs if s["code"] == r["code"]]
+        in_roh = sum(int(s["callable_length"]) for s in mine)
+        assert int(r["roh_length"]) == sum(int(s["length"]) for s in mine)
+        assert int(r["roh_callable_length"]) == in_roh and int(r["callable_length"]) > 0
+        assert float(r["froh"]) == pytest.approx(in_roh / int(r["callable_length"]), rel=1e-9)
+        assert 0 <= float(r["froh"]) <= 1
+        assert int(r["n_roh_nonmarginal"]) == sum(s["is_marginal"] == "False" for s in mine)
+    # no missing genotype in the callable synthetic data: the denominator is the group's callable length
+    for r in rows:
+        assert int(r["callable_length"]) == sum(
+            callable_length(mask / r["group"] / f"{c}.callable.bed.gz") for c in ("chr1", "chr2", "chr3"))
     planted_froh = next(float(r["froh"]) for r in rows if r["code"] == PLANT[0])
     others = sorted(float(r["froh"]) for r in rows if r["code"] != PLANT[0])
     assert planted_froh > others[len(others) // 2]  # above the median of unplanted samples
 
 
 def test_each_sample_is_its_own_job(roh):
-    cfg, res = roh
-    for code in ("S01", "S05", "S30"):
-        assert (roh_dir(cfg) / "samples" / f"{code}.roh.tsv").exists()
-    assert (res.stdout + res.stderr).count("rule diversity_roh_sample:") == 30
+    cfg, _res = roh
+    results = Path(cfg["paths"]["results"]) / cfg["dataset"]["name"]
+    assert len(list((roh_dir(cfg) / "samples").glob("*.froh.tsv"))) == 30
+    assert len(list((results / "benchmarks" / "diversity_roh_sample").glob("*.tsv"))) == 30
 
 
 def test_froh_figure_by_group(roh):
@@ -123,7 +130,6 @@ def test_froh_figure_by_group(roh):
 
 
 def test_region_set_restricts_both_roh_and_callable_length(run_snakemake, synthetic, planted, tmp_path):
-    raw = yaml.safe_load(synthetic["config"].read_text())
     cfg, p = make_cfg(tmp_path, synthetic, planted, region_set="part")
     raw = yaml.safe_load(p.read_text())
     raw["regions"] = {"part": [{"chrom": "chr1", "start": 20_001, "end": 80_000}]}
@@ -138,6 +144,26 @@ def test_region_set_restricts_both_roh_and_callable_length(run_snakemake, synthe
                                                           [("chr1", 20_001, 80_000)])
 
 
-def test_weighting_is_registered(repo):
+def test_weighting_and_missing_genotypes_are_registered(repo):
     from moira.validation import register_ids
-    assert "weighted-froh" in register_ids(repo / "docs" / "divergences.md")
+    assert {"weighted-froh", "roh-missing-genotypes"} <= register_ids(repo / "docs" / "divergences.md")
+
+
+def test_overlapping_and_touching_regions_are_merged():
+    from moira.roh import region_intervals
+    cfg = {"regions": {"r": [{"chrom": "c", "start": 40_000, "end": 100_000},
+                             {"chrom": "c", "start": 1, "end": 60_000},
+                             {"chrom": "c", "start": 100_001, "end": 150_000},
+                             {"chrom": "c", "start": 200_000, "end": 210_000},
+                             {"chrom": "d", "start": 1, "end": 5}]},
+           "params": {"roh": {"region_set": "r"}}}
+    assert region_intervals(cfg, "c") == [(1, 150_000), (200_000, 210_000)]
+
+
+def test_missing_genotypes_are_not_read_as_homozygous():
+    import numpy as np
+    from moira.roh import sample_accessible
+    accessible = np.ones(10, dtype=bool)
+    pos = np.array([2, 5, 8])
+    gv = np.array([[0, 1], [-1, -1], [0, 0]])
+    assert sample_accessible(accessible, pos, gv).tolist() == [True] * 4 + [False] + [True] * 5
