@@ -1,4 +1,4 @@
-# Diversity: pi, Watterson theta, Tajima's D, Fst, doubleton sharing and ROH (LD decay follows).
+# Diversity: pi, Watterson theta, Tajima's D, Fst, doubleton sharing, ROH and LD decay.
 # Uses _FIG_FORMATS from structure.smk, included before this file.
 from moira import pi_theta_tajima as moira_ptt
 import re
@@ -425,3 +425,101 @@ rule diversity_roh_figures:
     shell:
         "python {params.script:q} plot --config-json {params.cfg:q} --outdir {params.outdir:q} "
         "--colors {input.colors:q} --figdir {params.figdir:q} 2> {log:q}"
+
+
+# ---- LD decay -----------------------------------------------------------------------------------
+from moira import ld_decay as moira_ld
+
+LD_DIR = RESULTS / "diversity" / "ld_decay"
+LD_SCRIPT = Path(workflow.basedir) / "scripts" / "diversity_ld_decay.py"
+_ld = moira_ld.settings(config)
+LD_MASKED = use_mask(config, "ld_decay")
+LD_GROUPS, LD_CHROMS, LD_FIGURES = [], [], []
+
+if enable_analysis("ld_decay", moira_ld):
+    _policy = moira_groups.group_policy("ld_decay", GROUPS, config["min_group_size"])
+    LD_GROUPS = [g for g in GROUPS if _policy[g] != "skip"]
+    LD_CHROMS = moira_ld.selected_chromosomes(config)
+    if not LD_MASKED:
+        logger.warning("ld_decay: no callable mask (params.ld_decay.use_mask is false)")
+    if LD_GROUPS:
+        LD_FIGURES = [LD_DIR / "figures" / f"ld_decay_{g}.{e}" for g in LD_GROUPS for e in _FIG_FORMATS]
+        TARGETS += [LD_DIR / "ld_decay.tsv", *LD_FIGURES]
+    else:
+        logger.warning("ld_decay: no group reaches the minimum group size; no LD decay")
+
+
+def ld_mask(wildcards):
+    m = mask_path(config, "ld_decay", wildcards.chrom, wildcards.group)
+    return [m] if m else []
+
+
+rule diversity_ld_decay_compute:
+    input:
+        zarr=STAGES / "profile" / _ld["profile"] / "{chrom}.zarr",
+        samples=CHECK_DIR / "samples.tsv",
+        mask=ld_mask,
+    output:
+        LD_DIR / "curves" / "{group}" / "{chrom}.tsv",
+    params:
+        cfg=cfg_json("params", "regions", "input", "seed"),
+        script=LD_SCRIPT,
+        mask=lambda wc, input: f"--mask {shlex.quote(str(input.mask[0]))}" if input.mask else "",
+    log:
+        RESULTS / "logs" / "diversity_ld_decay_compute" / "{group}.{chrom}.log",
+    conda:
+        "../envs/python-popgen.yaml"
+    threads: 1
+    resources:
+        mem_mb=lambda wc, attempt: 4000 * attempt,
+    benchmark:
+        RESULTS / "benchmarks" / "diversity_ld_decay_compute" / "{group}.{chrom}.tsv"
+    shell:
+        "python {params.script:q} compute --config-json {params.cfg:q} --zarr {input.zarr:q} "
+        "--chrom {wildcards.chrom} --group {wildcards.group:q} --samples {input.samples:q} "
+        "{params.mask} --out {output:q} 2> {log:q}"
+
+
+rule diversity_ld_decay_gather:
+    input:
+        [LD_DIR / "curves" / g / f"{c}.tsv" for g in LD_GROUPS for c in LD_CHROMS],
+    output:
+        LD_DIR / "ld_decay.tsv",
+    params:
+        script=LD_SCRIPT,
+    log:
+        RESULTS / "logs" / "diversity_ld_decay_gather.log",
+    conda:
+        "../envs/python-popgen.yaml"
+    threads: 1
+    resources:
+        mem_mb=lambda wc, attempt: 1000 * attempt,
+    benchmark:
+        RESULTS / "benchmarks" / "diversity_ld_decay_gather.tsv"
+    shell:
+        "python {params.script:q} gather --parts {input:q} --out {output:q} 2> {log:q}"
+
+
+rule diversity_ld_decay_figures:
+    input:
+        LD_DIR / "ld_decay.tsv",
+    output:
+        LD_FIGURES,
+    params:
+        cfg=cfg_json("figures"),
+        script=LD_SCRIPT,
+        groups=LD_GROUPS,
+        chroms=LD_CHROMS,
+        figdir=LD_DIR / "figures",
+    log:
+        RESULTS / "logs" / "diversity_ld_decay_figures.log",
+    conda:
+        "../envs/python-popgen.yaml"
+    threads: 1
+    resources:
+        mem_mb=lambda wc, attempt: 2000 * attempt,
+    benchmark:
+        RESULTS / "benchmarks" / "diversity_ld_decay_figures.tsv"
+    shell:
+        "python {params.script:q} plot --config-json {params.cfg:q} --table {input:q} "
+        "--groups {params.groups:q} --chroms {params.chroms} --figdir {params.figdir:q} 2> {log:q}"
