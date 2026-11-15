@@ -102,6 +102,7 @@ Moira is a local Snakemake pipeline. The user supplies a dataset config, a raw V
 86. As a developer, I want a synthetic seeded dataset generated on demand, so that tests run quickly without private data.
 87. As a developer, I want tests for the config schema, for the subtle pure functions and for full workflow runs, so that regressions are caught.
 88. As a developer, I want a fake AI provider and in-memory MCP tests, so that no test calls a real API.
+89. As a researcher, I want one offline HTML dashboard gathering the figures and tables of every enabled analysis, so that I can review a whole run in one place, like MultiQC for population genomics.
 
 ## Implementation Decisions
 
@@ -153,6 +154,7 @@ Moira is a local Snakemake pipeline. The user supplies a dataset config, a raw V
 
 **Figures**
 - Python only (matplotlib and seaborn) with a shared style module; two reference widths (89 mm, 183 mm); png and pdf at 900 dpi by default; Okabe-Ito based colour-blind-safe palette with one group-to-colour mapping written once and overridable; colour by the grouping column, optional marker shape by another column; display labels configurable; English labels; no title by default; a data table beside each figure; no composite figures.
+- Results dashboard: one self-contained offline HTML page per dataset (figures embedded as PNG, inline style and script, no network request), built by default and switchable off; run overview, input check and mask summary, then one section per category and analysis with figures, tables (large ones linked), parameters used and register entries; validation, benchmark, pong and AI-draft sections only when present. Each analysis declares its dashboard entries.
 
 **Execution**
 - Snakemake is the only scheduler (28 cores, memory cap below total); per-rule-type defaults in config (bcftools and plink 4 threads, ADMIXTURE 4, GONE2 4 so 7 in parallel, BayPass 8, Python 1 to 4); no internal multiprocessing; each GONE2 run, bootstrap replicate and ADMIXTURE run is its own job; keep-going and 5 retries with memory growing per attempt; gather rules require a minimum fraction of successful replicates (default 0.9); benchmark summary after runs.
