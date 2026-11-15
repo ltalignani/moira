@@ -1,3 +1,7 @@
+# Moirai
+
+In the old Greek telling, the Moirai gathered around every life: Clotho spun its thread, Lachesis measured its course, and Atropos, with quiet hands, cut it at last. Across generations, populations tell a wider, less solitary story. Their threads mingle through migration, fork beneath the pressure of selection, fray in the narrow neck of a bottleneck, and carry old mutations forward like memories no single ancestor could keep. This pipeline follows those strands through time, tracing how chance and inheritance shape the living tapestry of a population—while the Fates, perhaps, look on from the loom.
+
 # Moira
 
 A local Snakemake pipeline for population genomics (structure, diversity,
@@ -53,6 +57,14 @@ update first, so the parallel jobs do not each precompile the package:
 
 ```
 MOIRA_ADMIXTURE=/opt/homebrew/bin/openadmixture pytest tests/test_admixture_real.py
+```
+
+The GONE2 tests use a stand-in binary (`tests/bin/fake_gone2`). To also run
+GONE2 end to end with the real binary (on its own simulated dataset, since GONE2
+needs chromosomes of at least 20 cM), name it in `MOIRA_GONE2`:
+
+```
+MOIRA_GONE2=/path/to/gone2 pytest tests/test_gone2_real.py
 ```
 
 The optional pong module (`pong` in `analyses`, with `admixture`) needs pong, which

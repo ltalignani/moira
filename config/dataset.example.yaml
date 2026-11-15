@@ -68,6 +68,18 @@ analyses: []        # e.g. [pca, localpca, fst, gone2]; optional module pong (wi
 #     use_mask: true        # false: no callable mask, chromosome length is the denominator
 #     chromosomes: []       # default: all autosomes
 #     region_set: null
+#   gone2:                # needs tools.gone2 and species.recombination_rate; one job per run
+#     runs: 30              # independent runs, seeds derived from `seed`, group and run number
+#     snps: 1000000         # SNPs GONE2 draws per run (-s, seeded)
+#     genotype_type: 0      # 0 unphased diploids, 1 haploids, 2 phased diploids, 3 low-coverage
+#     maf: null             # minor-allele-frequency cut-off (-M)
+#     structure: false      # metapopulation model (-x)
+#     threads: 4            # per run (-t)
+#     min_success_fraction: 0.9
+#     retries: 5
+#     use_mask: true        # on the group's callable mask
+#     chromosomes: []       # default: all autosomes; those spanning < 20 cM are left out (GONE2 refuses them)
+#     region_set: null
 seed: 42
 # dashboard: true    # results/<dataset>/dashboard.html, one offline page with every figure and
 #                    # table (adds the PNG format to figures.formats); false turns it off

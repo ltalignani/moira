@@ -29,7 +29,7 @@ def _seeds(seed: int, n: int) -> list[int]:
             for s in np.random.SeedSequence(seed).spawn(n)]
 
 
-def _simulate(length: int, seed_anc: int, seed_mut: int):
+def _simulate(length: int, seed_anc: int, seed_mut: int, recombination_rate: float):
     import msprime
 
     demog = msprime.Demography()
@@ -39,7 +39,7 @@ def _simulate(length: int, seed_anc: int, seed_mut: int):
     demog.add_population_split(time=6000, derived=list(POPS), ancestral="anc")
     ts = msprime.sim_ancestry(
         samples={p: SAMPLES_PER_POP for p in POPS}, demography=demog, ploidy=2,
-        sequence_length=length, recombination_rate=RECOMBINATION_RATE,
+        sequence_length=length, recombination_rate=recombination_rate,
         random_seed=seed_anc)
     return msprime.sim_mutations(ts, rate=MUTATION_RATE, model=msprime.JC69(),
                                  random_seed=seed_mut)
@@ -94,7 +94,10 @@ def _bed_lines(chrom: str, flag: np.ndarray) -> list[str]:
     return [f"{chrom}\t{a}\t{b}\n" for a, b in zip(edges[::2], edges[1::2])]
 
 
-def generate(out: Path, seed: int = 1, chrom_length: int = 5_000_000) -> dict[str, Path]:
+def generate(out: Path, seed: int = 1, chrom_length: int = 5_000_000,
+             recombination_rate: float = RECOMBINATION_RATE) -> dict[str, Path]:
+    """`recombination_rate` (per base per generation) is simulated and written to
+    species.recombination_rate; GONE2 needs chromosomes of at least 20 cM."""
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     names = _sample_names()
@@ -113,7 +116,7 @@ def generate(out: Path, seed: int = 1, chrom_length: int = 5_000_000) -> dict[st
                   '##FORMAT=<ID=DP,Number=1,Type=Integer,Description="Read depth">\n')
         vcf.write("#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\t" + "\t".join(names) + "\n")
         for k, chrom in enumerate(CHROMS):
-            ts = _simulate(chrom_length, seeds[2 * k], seeds[2 * k + 1])
+            ts = _simulate(chrom_length, seeds[2 * k], seeds[2 * k + 1], recombination_rate)
             ref_seq = np.zeros(chrom_length, dtype="int8")
             rng = np.random.default_rng(seeds[2 * k] + 17)
             bad = np.zeros(chrom_length, dtype=bool)
@@ -144,12 +147,12 @@ def generate(out: Path, seed: int = 1, chrom_length: int = 5_000_000) -> dict[st
         fh.writelines(f"{name}\t{POPS[i // SAMPLES_PER_POP]}\t{'F' if i % 2 else 'M'}\n" for i, name in enumerate(names))
 
     config = out / "dataset.yaml"
-    config.write_text(yaml.safe_dump(_dataset_config(out, vcf_gz, fasta, meta, chrom_length), sort_keys=False))
+    config.write_text(yaml.safe_dump(_dataset_config(out, vcf_gz, fasta, meta, recombination_rate), sort_keys=False))
     return {"vcf": vcf_gz, "reference": fasta, "metadata": meta, "config": config, "dir": out,
             "uncallable_truth": out / "uncallable_truth.bed"}
 
 
-def _dataset_config(out: Path, vcf: Path, fasta: Path, meta: Path, length: int) -> dict:
+def _dataset_config(out: Path, vcf: Path, fasta: Path, meta: Path, recombination_rate: float) -> dict:
     return {
         "dataset": {"name": "synthetic"},
         "paths": {"results": str(out / "results"), "scratch": str(out / "scratch")},
@@ -159,7 +162,7 @@ def _dataset_config(out: Path, vcf: Path, fasta: Path, meta: Path, length: int) 
             "metadata": {"table": str(meta), "grouping_column": "population"},
         },
         "genome": {"chromosomes": {c: {"type": "autosome"} for c in CHROMS}},
-        "species": {"mutation_rate": MUTATION_RATE, "recombination_rate": RECOMBINATION_RATE,
+        "species": {"mutation_rate": MUTATION_RATE, "recombination_rate": recombination_rate,
                     "generation_time": GENERATION_TIME},
         "analyses": [],
         "seed": 42,
@@ -171,8 +174,9 @@ def main(argv=None) -> None:
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--chrom-length", type=int, default=5_000_000)
+    ap.add_argument("--recombination-rate", type=float, default=RECOMBINATION_RATE)
     a = ap.parse_args(argv)
-    res = generate(a.out, a.seed, a.chrom_length)
+    res = generate(a.out, a.seed, a.chrom_length, a.recombination_rate)
     print(f"synthetic dataset written to {res['dir']} (config: {res['config']})")
 
 

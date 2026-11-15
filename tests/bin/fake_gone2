@@ -1,0 +1,70 @@
+#!/usr/bin/env python3
+"""Stand-in for the GONE2 binary in tests (a real run takes ~30 s).
+
+Same command line and output files as GONE2 2.0:
+  gone2 [-g T] [-x] [-s SNPS] [-t THREADS] [-r cM/Mb] [-M MAF] [-S SEED] [-o PREFIX] FILE.vcf
+writes PREFIX_GONE2_Ne (Generation, Ne_diploids for generations 1..150),
+PREFIX_GONE2_d2 and PREFIX_GONE2_STATS. Results are deterministic in (seed,
+input). FAKE_GONE2_FAIL_IF=text makes runs whose output prefix contains it fail.
+Like GONE2, it refuses chromosomes spanning less than 20 cM.
+"""
+import os
+import random
+import sys
+import zlib
+from pathlib import Path
+
+args = sys.argv[1:]
+if not args:
+    print("Missing data file name")
+    sys.exit(1)
+opts, i, files = {}, 0, []
+while i < len(args):
+    a = args[i]
+    if a in ("-x", "-e", "-E"):
+        opts[a] = True
+        i += 1
+    elif a.startswith("-"):
+        opts[a] = args[i + 1]
+        i += 2
+    else:
+        files.append(a)
+        i += 1
+vcf = Path(files[0])
+seed = int(opts.get("-S", 1))
+fail_if = os.environ.get("FAKE_GONE2_FAIL_IF")
+if fail_if and fail_if in opts.get("-o", ""):
+    print(f"Error: simulated failure ({fail_if})", file=sys.stderr)
+    sys.exit(1)
+cm_per_mb = float(opts.get("-r", 1.0))
+spans, n_loci, n_ind = {}, 0, 0
+for line in vcf.read_text().splitlines():
+    if line.startswith("#CHROM"):
+        n_ind = len(line.split("\t")) - 9
+    if line.startswith("#"):
+        continue
+    chrom, pos = line.split("\t", 2)[:2]
+    lo, hi = spans.get(chrom, (int(pos), int(pos)))
+    spans[chrom] = (min(lo, int(pos)), max(hi, int(pos)))
+    n_loci += 1
+for chrom, (lo, hi) in spans.items():
+    if (hi - lo) / 1e6 * cm_per_mb < 20.0:
+        print(f"Chromosome {chrom} is too small. All chromosomes must be larger than 20cM", file=sys.stderr)
+        sys.exit(1)
+data = "".join(line for line in vcf.read_text().splitlines(True) if not line.startswith("##"))
+rng = random.Random(f"{seed}:{zlib.crc32(data.encode())}")  # like GONE2, blind to meta-information lines
+prefix = opts.get("-o", str(vcf.with_suffix("")))
+base = 5000 + 5000 * rng.random()
+with open(f"{prefix}_GONE2_Ne", "w") as fh:
+    fh.write("Generation\tNe_diploids\n")
+    fh.writelines(f"{g}\t{base * (1 + g / 150) * (0.9 + 0.2 * rng.random()):.1f}\n" for g in range(1, 151))
+with open(f"{prefix}_GONE2_d2", "w") as fh:
+    fh.write("c_bin\tnumber_of_SNP_pairs\tObserved_d2\tPredicted_d2\n")
+    for b in range(20):
+        c = 0.05 / (1 + b)
+        fh.write(f"{c:.8f}\t{int(1000 / (1 + b))}\t{0.1 + 0.01 * rng.random():.8f}\t{0.1:.8f}\n")
+with open(f"{prefix}_GONE2_STATS", "w") as fh:
+    fh.write("# (GONE v2.0, fake)\n# Number of individuals included in the analysis:\n"
+             f"{n_ind}\n# Effective Number of individuals for correlations (corrected for missing genotypes):\n"
+             f"{n_ind - 0.01:.4f}\n# Number of markers in the input file:\n{n_loci}\n")
+print(" Combo kept: fake")

@@ -124,6 +124,7 @@ include: "rules/prep.smk"
 include: "rules/figures.smk"
 include: "rules/structure.smk"
 include: "rules/diversity.smk"
+include: "rules/demography.smk"
 include: "rules/validation.smk"
 include: "rules/dashboard.smk"
 
