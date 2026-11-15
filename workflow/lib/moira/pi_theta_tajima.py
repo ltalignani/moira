@@ -8,7 +8,6 @@ and the chromosome length is the denominator. Tajima's D is the library's.
 from __future__ import annotations
 
 import argparse
-import csv
 import json
 import subprocess
 import sys
@@ -17,23 +16,20 @@ from pathlib import Path
 import numpy as np
 
 from . import params
-from .inputcheck import _read_fai
+from .inputcheck import chromosome_lengths
+from .genotypes import region_mask
 from .mask import load_bool_array
+from .tables import concat_tsv
 
 DEFAULTS = {"window_bp": 20_000}
 STATS = ("pi", "theta", "tajima_d")
 
 
-def settings(cfg: dict) -> dict:
-    return params.settings(cfg, "pi_theta_tajima", DEFAULTS)
-
-
-def selected_chromosomes(cfg: dict) -> list[str]:
-    return params.selected_chromosomes(cfg, settings(cfg))
+ANALYSIS = params.Analysis("pi_theta_tajima", DEFAULTS)
 
 
 def validate(cfg: dict) -> None:
-    params.raise_if(params.problems(cfg, "pi_theta_tajima", settings(cfg), positive=("window_bp",)))
+    params.raise_if(ANALYSIS.problems(cfg, positive=("window_bp",)))
 
 
 def allele_counts(bcf: Path) -> tuple[np.ndarray, np.ndarray]:
@@ -76,15 +72,11 @@ def genomic_windows(length: int, size: int) -> np.ndarray:
 def compute(cfg: dict, chrom: str, bcf: Path, mask: Path | None, out: Path) -> None:
     import allel2
 
-    s = settings(cfg)
-    length = _read_fai(Path(cfg["input"]["reference"]))[chrom]
+    s = ANALYSIS.settings(cfg)
+    length = chromosome_lengths(cfg)[chrom]
     accessible = load_bool_array(mask, length, chrom) if mask else None
-    rs = s.get("region_set")
-    if rs:
-        inside = np.zeros(length, dtype=bool)
-        for r in cfg["regions"][rs]:
-            if r["chrom"] == chrom:
-                inside[r["start"] - 1:r["end"]] = True
+    inside = region_mask(ANALYSIS.regions(cfg), chrom, length)
+    if inside is not None:
         accessible = inside if accessible is None else accessible & inside
     pos, ac = allele_counts(bcf)
     size = s["window_bp"]
@@ -113,45 +105,6 @@ def compute(cfg: dict, chrom: str, bcf: Path, mask: Path | None, out: Path) -> N
                                 *("" if np.isnan(v) else format(float(v), ".10g") for v in vals)]) + "\n")
 
 
-def gather(parts: list[Path], out: Path) -> None:
-    lines = []
-    for i, p in enumerate(parts):
-        text = p.read_text().splitlines()
-        lines += text if i == 0 else text[1:]
-    out.write_text("\n".join(lines) + "\n")
-
-
-def plot(cfg: dict, tables: list[Path], groups: list[str], colors_tsv: Path, figdir: Path) -> None:
-    from .figures import new_figure, read_colors, save_figure, set_title
-
-    colors = read_colors(colors_tsv)
-    data = {}
-    for g, t in zip(groups, tables):
-        with open(t, newline="") as fh:
-            data[g] = list(csv.DictReader(fh, delimiter="\t"))
-    labels = {"pi": "Nucleotide diversity (pi)", "theta": "Watterson theta", "tajima_d": "Tajima's D"}
-    for stat in STATS:
-        values = [[float(r[stat]) for r in data[g] if r[stat] != ""] for g in groups]
-        fig, ax = new_figure("single", height_mm=60)
-        present = [i for i, v in enumerate(values) if v]
-        if present:
-            bp = ax.boxplot([values[i] for i in present], positions=[i + 1 for i in present],
-                            patch_artist=True, widths=0.6, flierprops={"markersize": 2})
-            for patch, i in zip(bp["boxes"], present):
-                patch.set_facecolor(colors[groups[i]]["color"])
-                patch.set_linewidth(0.6)
-            for med in bp["medians"]:
-                med.set_color("#000000")
-        ax.set_xticks(range(1, len(groups) + 1))
-        ax.set_xticklabels([colors[g]["label"] for g in groups])
-        ax.set_ylabel(labels[stat])
-        set_title(ax, labels[stat], cfg)
-        rows = [(g, r["chrom"], r["start"], r["end"], r[stat]) for g in groups for r in data[g]]
-        save_figure(fig, figdir, f"pi_theta_tajima_{stat}",
-                    {"group": [x[0] for x in rows], "chrom": [x[1] for x in rows], "start": [x[2] for x in rows],
-                     "end": [x[3] for x in rows], stat: [x[4] for x in rows]}, cfg)
-
-
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -174,7 +127,8 @@ def main(argv=None) -> int:
     if a.cmd == "compute":
         compute(json.loads(a.config_json), a.chrom, a.bcf, a.mask, a.out)
     elif a.cmd == "gather":
-        gather(a.parts, a.out)
+        concat_tsv(a.parts, a.out)
     else:
+        from .plots.pi_theta_tajima import plot
         plot(json.loads(a.config_json), a.tables, a.groups, a.colors, a.figdir)
     return 0

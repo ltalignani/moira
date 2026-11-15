@@ -8,34 +8,27 @@ merges corner windows into outlier regions and draws the figures.
 from __future__ import annotations
 
 import argparse
-import csv
 import gzip
 import json
 import re
-import sys
 from pathlib import Path
 
 import numpy as np
 
 from . import params
-from .figures import OKABE_ITO, new_figure, save_figure, set_title
+from .tables import read_tsv
 
 DEFAULTS = {"profile": "localpca", "window_snps": 1000, "npc": 2, "nmds": 10,
             "corner_prop": 0.09, "n_corners": 3}
 
 
-def settings(cfg: dict) -> dict:
-    return params.settings(cfg, "localpca", DEFAULTS)
-
-
-def selected_chromosomes(cfg: dict) -> list[str]:
-    return params.selected_chromosomes(cfg, settings(cfg))
+ANALYSIS = params.Analysis("localpca", DEFAULTS)
 
 
 def validate(cfg: dict) -> None:
-    params.raise_if(params.problems(cfg, "localpca", settings(cfg),
-                                    positive=("window_snps", "npc", "nmds", "n_corners"),
-                                    fractions={"corner_prop": (0, 1, False)}, region_set=False))
+    params.raise_if(ANALYSIS.problems(cfg,
+                                      positive=("window_snps", "npc", "nmds", "n_corners"),
+                                      fractions={"corner_prop": (0, 1, False)}, region_set=False))
 
 
 # ---- genotype matrix for R ----------------------------------------------------------------
@@ -81,15 +74,10 @@ def outlier_regions(rows: list[dict]) -> list[dict]:
     return [{k: v for k, v in reg.items() if k != "_last"} for reg in regions]
 
 
-def _read(path: Path) -> list[dict]:
-    with open(path, newline="") as fh:
-        return list(csv.DictReader(fh, delimiter="\t"))
-
-
 def gather(mds_files: list[Path], out_mds: Path, out_regions: Path) -> None:
     rows = []
     for f in mds_files:
-        rows += _read(f)
+        rows += read_tsv(f)
     if not rows:
         raise SystemExit("local PCA produced no windows (lower params.localpca.window_snps?)")
     # chromosomes with few windows have fewer MDS axes: the table carries the widest set
@@ -105,58 +93,6 @@ def gather(mds_files: list[Path], out_mds: Path, out_regions: Path) -> None:
         fh.write("\t".join(cols) + "\n")
         for reg in outlier_regions(rows):
             fh.write("\t".join(str(reg[c]) for c in cols) + "\n")
-
-
-# ---- figures ----------------------------------------------------------------------------------
-def _corner_colors(corners: list[str]) -> list[str]:
-    return [OKABE_ITO[(int(c) - 1) % len(OKABE_ITO)] if c else "#BBBBBB" for c in corners]
-
-
-FIGURES = ("along_genome_MDS1", "along_genome_MDS2", "scatter")
-
-
-def _empty_figures(cfg: dict, chrom: str, figdir: Path) -> None:
-    for what in FIGURES:
-        fig, ax = new_figure("single", height_mm=40)
-        ax.text(0.5, 0.5, f"{chrom}: too few windows for local PCA", ha="center", va="center",
-                transform=ax.transAxes)
-        ax.set_axis_off()
-        save_figure(fig, figdir, f"localpca_{what}_{chrom}", {"window": []}, cfg)
-
-
-def plot(cfg: dict, mds: Path, figdir: Path, chroms: list[str]) -> None:
-    rows = _read(mds)
-    for chrom in chroms:
-        mine = [r for r in rows if r["chrom"] == chrom]
-        if len(mine) < 2 or not all(r.get("MDS2") for r in mine):
-            _empty_figures(cfg, chrom, figdir)
-            continue
-        mid = [(int(r["start"]) + int(r["end"])) / 2 / 1e6 for r in mine]
-        corners = [r["corner"] for r in mine]
-        colors = _corner_colors(corners)
-        for col in ("MDS1", "MDS2"):  # one figure per axis
-            fig, ax = new_figure("double", height_mm=45)
-            values = [float(r[col]) for r in mine]
-            ax.scatter(mid, values, c=colors, s=4, linewidths=0)
-            ax.set_ylabel(col)
-            ax.set_xlabel(f"{chrom} position (Mb)")
-            set_title(ax, f"Local PCA {col} along {chrom}", cfg)
-            save_figure(fig, figdir, f"localpca_along_genome_{col}_{chrom}",
-                        {"window": [r["window"] for r in mine], "mid_mb": mid, col: values,
-                         "corner": corners}, cfg)
-
-        fig, ax = new_figure("single", height_mm=80)
-        x, y = [float(r["MDS1"]) for r in mine], [float(r["MDS2"]) for r in mine]
-        ax.scatter(x, y, c=colors, s=6, linewidths=0)
-        for c in sorted({c for c in corners if c}):
-            ax.scatter([], [], c=_corner_colors([c]), s=6, label=f"corner {c}")
-        ax.set_xlabel("MDS1")
-        ax.set_ylabel("MDS2")
-        if any(corners):
-            ax.legend(frameon=False, loc="best")
-        set_title(ax, f"Local PCA MDS, {chrom}", cfg)
-        save_figure(fig, figdir, f"localpca_scatter_{chrom}",
-                    {"window": [r["window"] for r in mine], "MDS1": x, "MDS2": y, "corner": corners}, cfg)
 
 
 def main(argv=None) -> int:
@@ -180,5 +116,6 @@ def main(argv=None) -> int:
     elif a.cmd == "gather":
         gather(a.mds, a.out_mds, a.out_regions)
     else:
+        from .plots.localpca import plot
         plot(json.loads(a.config_json), a.mds, a.figdir, a.chroms)
     return 0

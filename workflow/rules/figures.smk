@@ -1,5 +1,12 @@
 # Shared figure foundations: one group-to-colour mapping per dataset, written once.
 FIG_DIR = RESULTS / "figures"
+# every figure is saved in the configured formats plus its data table (csv)
+FIG_FORMATS = (config.get("figures") or {}).get("formats", ["png", "pdf"]) + ["csv"]
+
+
+def figure_files(figdir, names):
+    """The files of the figures `names` saved in `figdir`."""
+    return [Path(figdir) / f"{n}.{e}" for n in names for e in FIG_FORMATS]
 
 
 rule figures_colors:
@@ -19,7 +26,7 @@ rule figures_colors:
     benchmark:
         RESULTS / "benchmarks" / "figures_colors.tsv"
     resources:
-        mem_mb=lambda wc, attempt: 2000 * attempt,
+        mem_mb=attempt_mem(2000),
     shell:
         "python {params.script:q} colors --config-json {params.cfg:q} --samples {input.samples:q} "
         "--out {output:q} 2> {log:q}"

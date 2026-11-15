@@ -57,6 +57,11 @@ SCRATCH = Path(config["paths"]["scratch"]) / config["dataset"]["name"]
 TARGETS = []
 
 
+def attempt_mem(mb):
+    """Memory request growing with each retry: `mb` MB times the attempt number."""
+    return lambda wildcards, attempt: mb * attempt
+
+
 def enable_analysis(name, analysis_module):
     """True when `name` is enabled; then its parameters are checked (stop with
     the problems listed) and the small-group messages of its policy are shown."""

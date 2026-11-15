@@ -18,7 +18,6 @@ import argparse
 import csv
 import json
 import math
-from itertools import combinations
 from pathlib import Path
 
 import numpy as np
@@ -27,21 +26,18 @@ from . import params
 from .genotypes import gt_blocks, open_samples
 from .mask import read_samples
 from .seeds import derive_seed, global_seed
+from .tables import write_tsv
 
 DEFAULTS = {"profile": "doubletons", "coverage": 0.8, "n_bootstrap": 1000}
 
 
-def settings(cfg: dict) -> dict:
-    return params.settings(cfg, "doubletons", DEFAULTS)
+ANALYSIS = params.Analysis("doubletons", DEFAULTS)
 
-
-def selected_chromosomes(cfg: dict) -> list[str]:
-    return params.selected_chromosomes(cfg, settings(cfg))
 
 
 def validate(cfg: dict) -> None:
-    params.raise_if(params.problems(cfg, "doubletons", settings(cfg), positive=("n_bootstrap",),
-                                    fractions={"coverage": (0, 1, True)}))
+    params.raise_if(ANALYSIS.problems(cfg, positive=("n_bootstrap",),
+                                      fractions={"coverage": (0, 1, True)}))
 
 
 def subsample(cfg: dict, members: dict[str, list[str]]) -> list[tuple[str, str]]:
@@ -78,8 +74,8 @@ def _read_subsample(path: Path) -> list[tuple[str, str]]:
 def shared_counts(cfg: dict, zarr_path: Path, chrom: str, chosen: list[tuple[str, str]],
                   block: int = 50_000) -> np.ndarray:
     """Individuals x individuals counts of shared doubletons on one chromosome."""
-    s = settings(cfg)
-    regions = (cfg.get("regions") or {}).get(s.get("region_set") or "", None)
+    s = ANALYSIS.settings(cfg)
+    regions = ANALYSIS.regions(cfg)
     col = {n: i for i, n in enumerate(open_samples(zarr_path))}
     idx = [col[c] for c, _g in chosen]
     n = len(idx)
@@ -139,37 +135,11 @@ def summarise(shared: np.ndarray, chosen: list[tuple[str, str]], n_bootstrap: in
     return rows
 
 
-def _fmt(x) -> str:
-    return "" if isinstance(x, float) and math.isnan(x) else format(float(x), ".10g")
-
-
 def gather(cfg: dict, parts: list[Path], subsample_tsv: Path, outdir: Path) -> None:
     chosen = _read_subsample(subsample_tsv)
     total = sum(np.load(p) for p in parts)
-    rows = summarise(total, chosen, settings(cfg)["n_bootstrap"], global_seed(cfg))
-    outdir.mkdir(parents=True, exist_ok=True)
-    with open(outdir / "doubletons.tsv", "w") as fh:
-        fh.write("group1\tgroup2\tmean_shared\tse\tn_pairs\n")
-        for r in rows:
-            fh.write(f"{r['group1']}\t{r['group2']}\t{_fmt(r['mean_shared'])}\t{_fmt(r['se'])}\t{r['n_pairs']}\n")
-
-
-def plot(cfg: dict, outdir: Path, colors_tsv: Path, figdir: Path) -> None:
-    from .figures import heatmap, read_colors, save_figure, set_title
-
-    with open(outdir / "doubletons.tsv", newline="") as fh:
-        rows = list(csv.DictReader(fh, delimiter="\t"))
-    groups = sorted({r["group1"] for r in rows})
-    by = {(r["group1"], r["group2"]): r for r in rows}
-    labels = {g: v["label"] for g, v in read_colors(colors_tsv).items()}
-    m = np.array([[float(by[(a, b)]["mean_shared"] or "nan") for b in groups] for a in groups])
-    notes = [[f"{m[i, j]:.1f}" for j in range(len(groups))] for i in range(len(groups))]
-    fig, ax = heatmap(m, groups, labels, "Shared doubletons per pair of individuals", notes)
-    set_title(ax, "Doubleton sharing", cfg)
-    save_figure(fig, figdir, "doubletons_heatmap",
-                {"group1": [r["group1"] for r in rows], "group2": [r["group2"] for r in rows],
-                 "mean_shared": [r["mean_shared"] for r in rows], "se": [r["se"] for r in rows],
-                 "n_pairs": [r["n_pairs"] for r in rows]}, cfg)
+    rows = summarise(total, chosen, ANALYSIS.settings(cfg)["n_bootstrap"], global_seed(cfg))
+    write_tsv(outdir / "doubletons.tsv", ["group1", "group2", "mean_shared", "se", "n_pairs"], rows)
 
 
 def main(argv=None) -> int:
@@ -204,5 +174,6 @@ def main(argv=None) -> int:
     elif a.cmd == "gather":
         gather(json.loads(a.config_json), a.parts, a.subsample, a.outdir)
     else:
+        from .plots.doubletons import plot
         plot(json.loads(a.config_json), a.outdir, a.colors, a.figdir)
     return 0

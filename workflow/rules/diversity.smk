@@ -1,5 +1,4 @@
 # Diversity: pi, Watterson theta, Tajima's D, Fst, doubleton sharing, ROH and LD decay.
-# Uses _FIG_FORMATS from structure.smk, included before this file.
 from moira import pi_theta_tajima as moira_ptt
 import re
 import shlex
@@ -12,13 +11,13 @@ PTT_MASKED = use_mask(config, "pi_theta_tajima")
 
 if enable_analysis("pi_theta_tajima", moira_ptt):
     if not PTT_MASKED:
-        _denominator = ("the length of region set '" + moira_ptt.settings(config)["region_set"] + "'"
-                        if moira_ptt.settings(config).get("region_set") else "chromosome length")
+        _denominator = ("the length of region set '" + moira_ptt.ANALYSIS.settings(config)["region_set"] + "'"
+                        if moira_ptt.ANALYSIS.settings(config).get("region_set") else "chromosome length")
         logger.warning("pi_theta_tajima: no callable mask (params.pi_theta_tajima.use_mask is false); "
                        f"windows are plain genomic windows and {_denominator} is the denominator")
-    PTT_CHROMS = moira_ptt.selected_chromosomes(config)
+    PTT_CHROMS = moira_ptt.ANALYSIS.chromosomes(config)
     PTT_GROUPS = list(GROUPS)
-    PTT_FIGURES = [PTT_DIR / "figures" / f"pi_theta_tajima_{s}.{e}" for s in moira_ptt.STATS for e in _FIG_FORMATS]
+    PTT_FIGURES = figure_files(PTT_DIR / "figures", [f"pi_theta_tajima_{s}" for s in moira_ptt.STATS])
     TARGETS += [*(PTT_DIR / f"{g}.windows.tsv" for g in PTT_GROUPS), *PTT_FIGURES]
 else:
     PTT_CHROMS, PTT_GROUPS, PTT_FIGURES = [], [], []
@@ -45,7 +44,7 @@ rule diversity_pi_theta_tajima_compute:
         "../envs/python-popgen.yaml"
     threads: 1
     resources:
-        mem_mb=lambda wc, attempt: 4000 * attempt,
+        mem_mb=attempt_mem(4000),
     benchmark:
         RESULTS / "benchmarks" / "diversity_pi_theta_tajima_compute" / "{group}.{chrom}.tsv"
     shell:
@@ -66,7 +65,7 @@ rule diversity_pi_theta_tajima_gather:
         "../envs/python-popgen.yaml"
     threads: 1
     resources:
-        mem_mb=lambda wc, attempt: 1000 * attempt,
+        mem_mb=attempt_mem(1000),
     benchmark:
         RESULTS / "benchmarks" / "diversity_pi_theta_tajima_gather" / "{group}.tsv"
     shell:
@@ -90,7 +89,7 @@ rule diversity_pi_theta_tajima_figures:
         "../envs/python-popgen.yaml"
     threads: 1
     resources:
-        mem_mb=lambda wc, attempt: 2000 * attempt,
+        mem_mb=attempt_mem(2000),
     benchmark:
         RESULTS / "benchmarks" / "diversity_pi_theta_tajima_figures.tsv"
     shell:
@@ -103,18 +102,18 @@ from moira import fst as moira_fst
 
 FST_DIR = RESULTS / "diversity" / "fst"
 FST_SCRIPT = Path(workflow.basedir) / "scripts" / "diversity_fst.py"
-_fst = moira_fst.settings(config)
+_fst = moira_fst.ANALYSIS.settings(config)
 
 if enable_analysis("fst", moira_fst):
     _policy = moira_groups.group_policy("fst", GROUPS, config["min_group_size"])
     FST_GROUPS = [g for g in GROUPS if _policy[g] != "skip"]
     FST_PAIRS = moira_fst.computed_contrasts(CONTRASTS, FST_GROUPS)
-    FST_CHROMS = moira_fst.selected_chromosomes(config)
+    FST_CHROMS = moira_fst.ANALYSIS.chromosomes(config)
     if not FST_PAIRS:
         logger.warning("fst: fewer than 2 groups reach the minimum group size; no Fst computed")
 else:
     FST_GROUPS, FST_PAIRS, FST_CHROMS = [], [], []
-FST_FIGURES = [FST_DIR / "figures" / f"fst_heatmap.{e}" for e in _FIG_FORMATS] if FST_PAIRS else []
+FST_FIGURES = figure_files(FST_DIR / "figures", ["fst_heatmap"]) if FST_PAIRS else []
 if FST_PAIRS:
     TARGETS += [FST_DIR / "fst.tsv", *FST_FIGURES]
 
@@ -137,7 +136,7 @@ rule diversity_fst_compute:
         "../envs/python-popgen.yaml"
     threads: 1
     resources:
-        mem_mb=lambda wc, attempt: 8000 * attempt,
+        mem_mb=attempt_mem(8000),
     benchmark:
         RESULTS / "benchmarks" / "diversity_fst_compute" / "{contrast}.tsv"
     shell:
@@ -164,7 +163,7 @@ rule diversity_fst_gather:
         "../envs/python-popgen.yaml"
     threads: 1
     resources:
-        mem_mb=lambda wc, attempt: 1000 * attempt,
+        mem_mb=attempt_mem(1000),
     benchmark:
         RESULTS / "benchmarks" / "diversity_fst_gather.tsv"
     shell:
@@ -190,7 +189,7 @@ rule diversity_fst_figures:
         "../envs/python-popgen.yaml"
     threads: 1
     resources:
-        mem_mb=lambda wc, attempt: 2000 * attempt,
+        mem_mb=attempt_mem(2000),
     benchmark:
         RESULTS / "benchmarks" / "diversity_fst_figures.tsv"
     shell:
@@ -203,7 +202,7 @@ from moira import doubletons as moira_dbl
 
 DBL_DIR = RESULTS / "diversity" / "doubletons"
 DBL_SCRIPT = Path(workflow.basedir) / "scripts" / "diversity_doubletons.py"
-_dbl = moira_dbl.settings(config)
+_dbl = moira_dbl.ANALYSIS.settings(config)
 DBL_GROUPS, DBL_CHROMS, DBL_FIGURES = [], [], []
 
 if enable_analysis("doubletons", moira_dbl):
@@ -213,8 +212,8 @@ if enable_analysis("doubletons", moira_dbl):
         logger.warning("doubletons: fewer than 2 groups reach the minimum group size; no doubleton sharing")
         DBL_GROUPS = []
     else:
-        DBL_CHROMS = moira_dbl.selected_chromosomes(config)
-        DBL_FIGURES = [DBL_DIR / "figures" / f"doubletons_heatmap.{e}" for e in _FIG_FORMATS]
+        DBL_CHROMS = moira_dbl.ANALYSIS.chromosomes(config)
+        DBL_FIGURES = figure_files(DBL_DIR / "figures", ["doubletons_heatmap"])
         TARGETS += [DBL_DIR / "doubletons.tsv", *DBL_FIGURES]
 
 
@@ -233,7 +232,7 @@ rule diversity_doubletons_subsample:
         "../envs/python-popgen.yaml"
     threads: 1
     resources:
-        mem_mb=lambda wc, attempt: 1000 * attempt,
+        mem_mb=attempt_mem(1000),
     benchmark:
         RESULTS / "benchmarks" / "diversity_doubletons_subsample.tsv"
     shell:
@@ -256,7 +255,7 @@ rule diversity_doubletons_compute:
         "../envs/python-popgen.yaml"
     threads: 1
     resources:
-        mem_mb=lambda wc, attempt: 4000 * attempt,
+        mem_mb=attempt_mem(4000),
     benchmark:
         RESULTS / "benchmarks" / "diversity_doubletons_compute" / "{chrom}.tsv"
     shell:
@@ -280,7 +279,7 @@ rule diversity_doubletons_gather:
         "../envs/python-popgen.yaml"
     threads: 1
     resources:
-        mem_mb=lambda wc, attempt: 2000 * attempt,
+        mem_mb=attempt_mem(2000),
     benchmark:
         RESULTS / "benchmarks" / "diversity_doubletons_gather.tsv"
     shell:
@@ -306,7 +305,7 @@ rule diversity_doubletons_figures:
         "../envs/python-popgen.yaml"
     threads: 1
     resources:
-        mem_mb=lambda wc, attempt: 2000 * attempt,
+        mem_mb=attempt_mem(2000),
     benchmark:
         RESULTS / "benchmarks" / "diversity_doubletons_figures.tsv"
     shell:
@@ -336,8 +335,8 @@ if enable_analysis("roh", moira_roh):
         logger.warning("roh: no callable mask (params.roh.use_mask is false); every base counts as "
                        "callable and chromosome length is the FROH denominator")
     ROH_SAMPLES = sorted(GROUP_OF)
-    ROH_CHROMS = moira_roh.selected_chromosomes(config)
-    ROH_FIGURES = [ROH_DIR / "figures" / f"roh_froh.{e}" for e in _FIG_FORMATS]
+    ROH_CHROMS = moira_roh.ANALYSIS.chromosomes(config)
+    ROH_FIGURES = figure_files(ROH_DIR / "figures", ["roh_froh"])
     TARGETS += [ROH_DIR / "froh.tsv", ROH_DIR / "roh_segments.tsv", *ROH_FIGURES]
 
 
@@ -394,7 +393,7 @@ rule diversity_roh_gather:
         "../envs/python-popgen.yaml"
     threads: 1
     resources:
-        mem_mb=lambda wc, attempt: 1000 * attempt,
+        mem_mb=attempt_mem(1000),
     benchmark:
         RESULTS / "benchmarks" / "diversity_roh_gather.tsv"
     shell:
@@ -419,7 +418,7 @@ rule diversity_roh_figures:
         "../envs/python-popgen.yaml"
     threads: 1
     resources:
-        mem_mb=lambda wc, attempt: 2000 * attempt,
+        mem_mb=attempt_mem(2000),
     benchmark:
         RESULTS / "benchmarks" / "diversity_roh_figures.tsv"
     shell:
@@ -432,18 +431,18 @@ from moira import ld_decay as moira_ld
 
 LD_DIR = RESULTS / "diversity" / "ld_decay"
 LD_SCRIPT = Path(workflow.basedir) / "scripts" / "diversity_ld_decay.py"
-_ld = moira_ld.settings(config)
+_ld = moira_ld.ANALYSIS.settings(config)
 LD_MASKED = use_mask(config, "ld_decay")
 LD_GROUPS, LD_CHROMS, LD_FIGURES = [], [], []
 
 if enable_analysis("ld_decay", moira_ld):
     _policy = moira_groups.group_policy("ld_decay", GROUPS, config["min_group_size"])
     LD_GROUPS = [g for g in GROUPS if _policy[g] != "skip"]
-    LD_CHROMS = moira_ld.selected_chromosomes(config)
+    LD_CHROMS = moira_ld.ANALYSIS.chromosomes(config)
     if not LD_MASKED:
         logger.warning("ld_decay: no callable mask (params.ld_decay.use_mask is false)")
     if LD_GROUPS:
-        LD_FIGURES = [LD_DIR / "figures" / f"ld_decay_{g}.{e}" for g in LD_GROUPS for e in _FIG_FORMATS]
+        LD_FIGURES = figure_files(LD_DIR / "figures", [f"ld_decay_{g}" for g in LD_GROUPS])
         TARGETS += [LD_DIR / "ld_decay.tsv", *LD_FIGURES]
     else:
         logger.warning("ld_decay: no group reaches the minimum group size; no LD decay")
@@ -471,7 +470,7 @@ rule diversity_ld_decay_compute:
         "../envs/python-popgen.yaml"
     threads: 1
     resources:
-        mem_mb=lambda wc, attempt: 4000 * attempt,
+        mem_mb=attempt_mem(4000),
     benchmark:
         RESULTS / "benchmarks" / "diversity_ld_decay_compute" / "{group}.{chrom}.tsv"
     shell:
@@ -493,7 +492,7 @@ rule diversity_ld_decay_gather:
         "../envs/python-popgen.yaml"
     threads: 1
     resources:
-        mem_mb=lambda wc, attempt: 1000 * attempt,
+        mem_mb=attempt_mem(1000),
     benchmark:
         RESULTS / "benchmarks" / "diversity_ld_decay_gather.tsv"
     shell:
@@ -518,7 +517,7 @@ rule diversity_ld_decay_figures:
         "../envs/python-popgen.yaml"
     threads: 1
     resources:
-        mem_mb=lambda wc, attempt: 2000 * attempt,
+        mem_mb=attempt_mem(2000),
     benchmark:
         RESULTS / "benchmarks" / "diversity_ld_decay_figures.tsv"
     shell:

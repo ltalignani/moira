@@ -49,7 +49,7 @@ rule prep_mask_depth_hist:
         "../envs/cli-genomics.yaml"
     threads: 1
     resources:
-        mem_mb=lambda wc, attempt: 4000 * attempt,
+        mem_mb=attempt_mem(4000),
     benchmark:
         RESULTS / "benchmarks" / "prep_mask_depth_hist.{chrom}.tsv"
     shell:
@@ -72,7 +72,7 @@ rule prep_mask_median:
     benchmark:
         RESULTS / "benchmarks" / "prep_mask_median.tsv"
     resources:
-        mem_mb=lambda wc, attempt: 2000 * attempt,
+        mem_mb=attempt_mem(2000),
     shell:
         "python {params.script:q} median --hists {input:q} --out {output:q} 2> {log:q}"
 
@@ -93,7 +93,7 @@ rule prep_mask:
         "../envs/cli-genomics.yaml"
     threads: 1
     resources:
-        mem_mb=lambda wc, attempt: 8000 * attempt,
+        mem_mb=attempt_mem(8000),
     benchmark:
         RESULTS / "benchmarks" / "prep_mask.{chrom}.tsv"
     shell:
@@ -141,7 +141,7 @@ rule stage_subset:
         "../envs/cli-genomics.yaml"
     threads: 4
     resources:
-        mem_mb=lambda wc, attempt: 4000 * attempt,
+        mem_mb=attempt_mem(4000),
     benchmark:
         RESULTS / "benchmarks" / "stage_subset.{chrom}.tsv"
     shell:
@@ -163,7 +163,7 @@ rule stage_biallelic:
         "../envs/cli-genomics.yaml"
     threads: 4
     resources:
-        mem_mb=lambda wc, attempt: 4000 * attempt,
+        mem_mb=attempt_mem(4000),
     benchmark:
         RESULTS / "benchmarks" / "stage_biallelic.{chrom}.tsv"
     shell:
@@ -184,7 +184,7 @@ rule stage_multiallelic:
         "../envs/cli-genomics.yaml"
     threads: 4
     resources:
-        mem_mb=lambda wc, attempt: 4000 * attempt,
+        mem_mb=attempt_mem(4000),
     benchmark:
         RESULTS / "benchmarks" / "stage_multiallelic.{chrom}.tsv"
     shell:
@@ -207,7 +207,7 @@ rule stage_profile_filtered:
         "../envs/cli-genomics.yaml"
     threads: 4
     resources:
-        mem_mb=lambda wc, attempt: 4000 * attempt,
+        mem_mb=attempt_mem(4000),
     benchmark:
         RESULTS / "benchmarks" / "stage_profile_filtered.{profile}.{chrom}.tsv"
     shell:
@@ -230,7 +230,7 @@ rule stage_profile:
         "../envs/cli-genomics.yaml"
     threads: 4
     resources:
-        mem_mb=lambda wc, attempt: 4000 * attempt,
+        mem_mb=attempt_mem(4000),
     benchmark:
         RESULTS / "benchmarks" / "stage_profile.{profile}.{chrom}.tsv"
     shell:
@@ -254,7 +254,7 @@ rule stage_vcf:
     benchmark:
         RESULTS / "benchmarks" / "stage_vcf.{profile}.{chrom}.tsv"
     resources:
-        mem_mb=lambda wc, attempt: 2000 * attempt,
+        mem_mb=attempt_mem(2000),
     shell:
         "python {params.script:q} vcf --src {input:q} --out {params.vcf:q} 2> {log:q}"
 
@@ -272,7 +272,7 @@ rule stage_zarr:
         "../envs/python-popgen.yaml"
     threads: 1
     resources:
-        mem_mb=lambda wc, attempt: 8000 * attempt,
+        mem_mb=attempt_mem(8000),
     benchmark:
         RESULTS / "benchmarks" / "stage_zarr.{profile}.{chrom}.tsv"
     shell:
@@ -295,7 +295,7 @@ rule stage_plink:
     benchmark:
         RESULTS / "benchmarks" / "stage_plink.{profile}.{chrom}.tsv"
     resources:
-        mem_mb=lambda wc, attempt: 2000 * attempt,
+        mem_mb=attempt_mem(2000),
     shell:
         "python {params.script:q} plink --src {input:q} --out {params.prefix:q} 2> {log:q}"
 
@@ -317,7 +317,7 @@ rule stage_group:
         "../envs/cli-genomics.yaml"
     threads: 4
     resources:
-        mem_mb=lambda wc, attempt: 4000 * attempt,
+        mem_mb=attempt_mem(4000),
     benchmark:
         RESULTS / "benchmarks" / "stage_group.{group}.{masking}.{kind}.{chrom}.tsv"
     shell:

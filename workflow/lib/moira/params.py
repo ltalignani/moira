@@ -2,7 +2,30 @@
 chromosome selection and the checks every analysis shares."""
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from .config import ConfigError
+
+
+@dataclass(frozen=True)
+class Analysis:
+    """One analysis' parameters: its name in `params.<name>` and its defaults."""
+    name: str
+    defaults: dict
+
+    def settings(self, cfg: dict) -> dict:
+        return settings(cfg, self.name, self.defaults)
+
+    def chromosomes(self, cfg: dict) -> list[str]:
+        return selected_chromosomes(cfg, self.settings(cfg))
+
+    def regions(self, cfg: dict) -> list[dict] | None:
+        """Regions of the analysis' region set, or None without one."""
+        rs = self.settings(cfg).get("region_set")
+        return cfg["regions"][rs] if rs else None
+
+    def problems(self, cfg: dict, **checks) -> list[str]:
+        return problems(cfg, self.name, self.settings(cfg), **checks)
 
 
 def settings(cfg: dict, analysis: str, defaults: dict) -> dict:

@@ -13,35 +13,32 @@ counted apart, like the legacy count of ROH above 100 kb.
 from __future__ import annotations
 
 import argparse
-import csv
 import json
+import math
 import subprocess
 import sys
 from pathlib import Path
+from typing import NamedTuple
 
 import numpy as np
 
 from . import params
-from .inputcheck import _read_fai
+from .genotypes import region_mask
+from .inputcheck import chromosome_lengths
 from .mask import load_bool_array, read_samples
-from .seeds import derive_seed, global_seed
+from .tables import concat_tsv, read_tsv, write_tsv
 
 DEFAULTS = {"phet_roh": 0.0015, "phet_nonroh": [0.0025, 0.01, 0.0015], "transition": 1e-6,
             "min_roh": 100_000}
 
 
-def settings(cfg: dict) -> dict:
-    return params.settings(cfg, "roh", DEFAULTS)
-
-
-def selected_chromosomes(cfg: dict) -> list[str]:
-    return params.selected_chromosomes(cfg, settings(cfg))
+ANALYSIS = params.Analysis("roh", DEFAULTS)
 
 
 def validate(cfg: dict) -> None:
-    s = settings(cfg)
-    found = params.problems(cfg, "roh", s, non_negative=("min_roh",),
-                            fractions={"phet_roh": (0, 1, False), "transition": (0, 1, False)})
+    s = ANALYSIS.settings(cfg)
+    found = ANALYSIS.problems(cfg, non_negative=("min_roh",),
+                              fractions={"phet_roh": (0, 1, False), "transition": (0, 1, False)})
     nonroh = s["phet_nonroh"]
     if (not isinstance(nonroh, list) or not nonroh
             or not all(isinstance(x, (int, float)) and not isinstance(x, bool) and 0 < x < 1 for x in nonroh)):
@@ -69,11 +66,11 @@ def sample_genotypes(bcf: Path, code: str) -> tuple[np.ndarray, np.ndarray]:
 def region_intervals(cfg: dict, chrom: str) -> list[tuple[int, int]] | None:
     """Regions of the region set on `chrom`, overlapping or touching ones merged
     (1-based, inclusive); None without a region set."""
-    rs = settings(cfg).get("region_set")
-    if not rs:
+    regions = ANALYSIS.regions(cfg)
+    if regions is None:
         return None
     merged: list[list[int]] = []
-    for lo, hi in sorted((r["start"], r["end"]) for r in cfg["regions"][rs] if r["chrom"] == chrom):
+    for lo, hi in sorted((r["start"], r["end"]) for r in regions if r["chrom"] == chrom):
         if merged and lo <= merged[-1][1] + 1:
             merged[-1][1] = max(merged[-1][1], hi)
         else:
@@ -95,100 +92,75 @@ FROH_COLS = ["code", "n_roh", "roh_length", "roh_callable_length", "callable_len
              "n_roh_nonmarginal", "roh_nonmarginal_length"]
 
 
-def run_sample(cfg: dict, code: str, chroms: list[str], bcfs: list[Path], masks: list[Path | None],
-               out_roh: Path, out_froh: Path) -> None:
+class ChromInput(NamedTuple):
+    """One chromosome of a sample's ROH job: its stage and its callable mask (None: no mask)."""
+    chrom: str
+    bcf: Path
+    mask: Path | None
+
+
+def chrom_segments(cfg: dict, code: str, inp: ChromInput, length: int) -> tuple[list[dict], int]:
+    """ROH segments of one sample on one chromosome and the callable bases analysed."""
     import allel2
 
-    s = settings(cfg)
-    lengths = _read_fai(Path(cfg["input"]["reference"]))
-    segments, callable_total = [], 0
-    for chrom, bcf, mask in zip(chroms, bcfs, masks):
-        length = lengths[chrom]
-        accessible = load_bool_array(mask, length, chrom) if mask else np.ones(length, dtype=bool)
-        bounds = region_intervals(cfg, chrom)
-        if bounds is not None:
-            inside = np.zeros(length, dtype=bool)
-            for lo, hi in bounds:
-                inside[lo - 1:hi] = True
-            accessible &= inside
-        pos, gv = sample_genotypes(bcf, code)
-        if len(pos):
-            keep = accessible[pos - 1]
-            pos, gv = pos[keep], gv[keep]
-        accessible = sample_accessible(accessible, pos, gv)
-        callable_total += int(accessible.sum())
-        called = (gv >= 0).all(axis=1)
-        pos, gv = pos[called], gv[called]
-        if len(pos) == 0:
-            continue
-        df, _contig_froh = allel2.roh_mhmm(allel2.GenotypeVector(gv), pos, phet_roh=s["phet_roh"],
-                                           phet_nonroh=tuple(s["phet_nonroh"]), transition=s["transition"],
-                                           min_roh=s["min_roh"], is_accessible=accessible, contig_size=length)
-        for r in df.itertuples():
-            # with a region set, ROH are cut to the analysed regions (the HMM spans the whole contig)
-            pieces = ([(int(r.start), int(r.stop))] if bounds is None
-                      else [(max(int(r.start), lo), min(int(r.stop), hi)) for lo, hi in bounds])
-            for a, b in pieces:
-                if b - a + 1 >= s["min_roh"]:
-                    segments.append({"code": code, "chrom": chrom, "start": a, "stop": b, "length": b - a + 1,
-                                     "callable_length": int(accessible[a - 1:b].sum()),
-                                     "is_marginal": bool(r.is_marginal)})
-    out_roh.parent.mkdir(parents=True, exist_ok=True)
-    with open(out_roh, "w") as fh:
-        fh.write("\t".join(SEGMENT_COLS) + "\n")
-        for seg in segments:
-            fh.write("\t".join(str(seg[c]) for c in SEGMENT_COLS) + "\n")
+    s = ANALYSIS.settings(cfg)
+    accessible = load_bool_array(inp.mask, length, inp.chrom) if inp.mask else np.ones(length, dtype=bool)
+    bounds = region_intervals(cfg, inp.chrom)
+    if bounds is not None:
+        accessible &= region_mask(ANALYSIS.regions(cfg), inp.chrom, length)
+    pos, gv = sample_genotypes(inp.bcf, code)
+    if len(pos):
+        keep = accessible[pos - 1]
+        pos, gv = pos[keep], gv[keep]
+    accessible = sample_accessible(accessible, pos, gv)
+    called = (gv >= 0).all(axis=1)
+    pos, gv = pos[called], gv[called]
+    if len(pos) == 0:
+        return [], int(accessible.sum())
+    df, _contig_froh = allel2.roh_mhmm(allel2.GenotypeVector(gv), pos, phet_roh=s["phet_roh"],
+                                       phet_nonroh=tuple(s["phet_nonroh"]), transition=s["transition"],
+                                       min_roh=s["min_roh"], is_accessible=accessible, contig_size=length)
+    segments = []
+    for r in df.itertuples():
+        # with a region set, ROH are cut to the analysed regions (the HMM spans the whole contig)
+        pieces = ([(int(r.start), int(r.stop))] if bounds is None
+                  else [(max(int(r.start), lo), min(int(r.stop), hi)) for lo, hi in bounds])
+        for a, b in pieces:
+            if b - a + 1 >= s["min_roh"]:
+                segments.append({"code": code, "chrom": inp.chrom, "start": a, "stop": b, "length": b - a + 1,
+                                 "callable_length": int(accessible[a - 1:b].sum()),
+                                 "is_marginal": bool(r.is_marginal)})
+    return segments, int(accessible.sum())
+
+
+def froh_row(code: str, segments: list[dict], callable_total: int) -> dict:
+    """Weighted FROH of one sample (NaN without callable bases)."""
     roh_callable = sum(x["callable_length"] for x in segments)
+    nonmarginal = [x for x in segments if not x["is_marginal"]]
+    return {"code": code, "n_roh": len(segments), "roh_length": sum(x["length"] for x in segments),
+            "roh_callable_length": roh_callable, "callable_length": callable_total,
+            "froh": roh_callable / callable_total if callable_total else math.nan,
+            "n_roh_nonmarginal": len(nonmarginal), "roh_nonmarginal_length": sum(x["length"] for x in nonmarginal)}
+
+
+def run_sample(cfg: dict, code: str, inputs: list[ChromInput], out_roh: Path, out_froh: Path) -> None:
+    lengths = chromosome_lengths(cfg)
+    segments, callable_total = [], 0
+    for inp in inputs:
+        segs, n_callable = chrom_segments(cfg, code, inp, lengths[inp.chrom])
+        segments += segs
+        callable_total += n_callable
     if not callable_total:
         print(f"WARNING: roh: {code} has no callable base in the analysed regions", file=sys.stderr)
-    nonmarginal = [x for x in segments if not x["is_marginal"]]
-    row = {"code": code, "n_roh": len(segments), "roh_length": sum(x["length"] for x in segments),
-           "roh_callable_length": roh_callable, "callable_length": callable_total,
-           "froh": format(roh_callable / callable_total, ".10g") if callable_total else "nan",
-           "n_roh_nonmarginal": len(nonmarginal), "roh_nonmarginal_length": sum(x["length"] for x in nonmarginal)}
-    out_froh.write_text("\t".join(FROH_COLS) + "\n" + "\t".join(str(row[c]) for c in FROH_COLS) + "\n")
+    write_tsv(out_roh, SEGMENT_COLS, segments)
+    write_tsv(out_froh, FROH_COLS, [froh_row(code, segments, callable_total)])
 
 
 def gather(roh_parts: list[Path], froh_parts: list[Path], samples_tsv: Path, outdir: Path) -> None:
     group_of = {c: g for _v, c, g in read_samples(samples_tsv)}
-    outdir.mkdir(parents=True, exist_ok=True)
-    with open(outdir / "roh_segments.tsv", "w") as fh:
-        fh.write("\t".join(SEGMENT_COLS) + "\n")
-        for p in roh_parts:
-            for line in p.read_text().splitlines()[1:]:
-                fh.write(line + "\n")
-    cols = ["code", "group", *FROH_COLS[1:]]
-    with open(outdir / "froh.tsv", "w") as fh:
-        fh.write("\t".join(cols) + "\n")
-        for p in froh_parts:
-            with open(p, newline="") as f:
-                for r in csv.DictReader(f, delimiter="\t"):
-                    fh.write("\t".join(group_of[r["code"]] if c == "group" else r[c] for c in cols) + "\n")
-
-
-def plot(cfg: dict, outdir: Path, colors_tsv: Path, figdir: Path) -> None:
-    from .figures import new_figure, read_colors, save_figure, set_title
-
-    with open(outdir / "froh.tsv", newline="") as fh:
-        rows = list(csv.DictReader(fh, delimiter="\t"))
-    colors = read_colors(colors_tsv)
-    groups = sorted({r["group"] for r in rows})
-    fig, ax = new_figure("single", height_mm=60)
-    rng = np.random.default_rng(derive_seed(global_seed(cfg), "roh-figure-jitter"))  # legibility only
-    for i, g in enumerate(groups):
-        vals = [float(r["froh"]) for r in rows if r["group"] == g and r["froh"] != "nan"]
-        if vals:
-            ax.boxplot([vals], positions=[i + 1], widths=0.6, showfliers=False,
-                       medianprops={"color": "#000000"})
-            ax.scatter(i + 1 + rng.uniform(-0.15, 0.15, len(vals)), vals, s=6,
-                       color=colors[g]["color"], marker=colors[g]["marker"], zorder=3, linewidths=0)
-    ax.set_xticks(range(1, len(groups) + 1))
-    ax.set_xticklabels([colors[g]["label"] for g in groups])
-    ax.set_ylabel("FROH (ROH length / callable length)")
-    set_title(ax, "Runs of homozygosity", cfg)
-    save_figure(fig, figdir, "roh_froh",
-                {"code": [r["code"] for r in rows], "group": [r["group"] for r in rows],
-                 "froh": [r["froh"] for r in rows]}, cfg)
+    concat_tsv(roh_parts, outdir / "roh_segments.tsv")
+    rows = [{**r, "group": group_of[r["code"]]} for p in froh_parts for r in read_tsv(p)]
+    write_tsv(outdir / "froh.tsv", ["code", "group", *FROH_COLS[1:]], rows)
 
 
 def main(argv=None) -> int:
@@ -215,9 +187,11 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     if a.cmd == "sample":
         masks = a.masks if a.masks else [None] * len(a.chroms)
-        run_sample(json.loads(a.config_json), a.code, a.chroms, a.bcfs, masks, a.out_roh, a.out_froh)
+        inputs = [ChromInput(*x) for x in zip(a.chroms, a.bcfs, masks)]
+        run_sample(json.loads(a.config_json), a.code, inputs, a.out_roh, a.out_froh)
     elif a.cmd == "gather":
         gather(a.roh, a.froh, a.samples, a.outdir)
     else:
+        from .plots.roh import plot
         plot(json.loads(a.config_json), a.outdir, a.colors, a.figdir)
     return 0

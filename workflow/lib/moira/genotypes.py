@@ -23,6 +23,18 @@ def in_regions(pos: np.ndarray, chrom: str, regions: list[dict] | None) -> np.nd
     return keep
 
 
+def region_mask(regions: list[dict] | None, chrom: str, length: int) -> np.ndarray | None:
+    """Per-base booleans (index = position - 1) inside any region of `chrom`;
+    None without regions."""
+    if regions is None:
+        return None
+    inside = np.zeros(length, dtype=bool)
+    for r in regions:
+        if r["chrom"] == chrom:
+            inside[r["start"] - 1:r["end"]] = True
+    return inside
+
+
 def gt_blocks(zarr_path: Path, chrom: str, regions: list[dict] | None,
               block: int = 50_000) -> Iterator[tuple[np.ndarray, np.ndarray]]:
     """(positions, GT sites x samples x 2) of the kept sites, block by block."""

@@ -109,7 +109,8 @@ def test_figures_are_drawn_per_chromosome(lpca):
 
 
 def test_gathered_table_keeps_every_axis_when_chromosomes_differ(tmp_path):
-    from moira.localpca import gather, plot
+    from moira.localpca import gather
+    from moira.plots.localpca import plot
     a = tmp_path / "a.tsv"
     a.write_text("chrom\twindow\tstart\tend\tn_snps\tMDS1\tMDS2\tMDS3\tcorner\n"
                  "c1\t1\t1\t10\t5\t0.1\t0.2\t0.3\t1\nc1\t2\t11\t20\t5\t-0.1\t0.0\t0.1\t\n"

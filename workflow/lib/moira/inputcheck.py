@@ -13,7 +13,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-from .analyses import ANALYSES
 from .groups import (apply_rename, derive_groups, policy_messages, read_exclusions,
                      read_rename, read_table, contrasts)
 from .config import ConfigError
@@ -31,6 +30,11 @@ def _read_fai(path: Path) -> dict[str, int]:
     if not fai.is_file():
         raise ConfigError(f"reference index not found: {fai} (run samtools faidx)")
     return {l.split("\t")[0]: int(l.split("\t")[1]) for l in fai.read_text().splitlines() if l}
+
+
+def chromosome_lengths(cfg: dict) -> dict[str, int]:
+    """Length of every reference sequence, from the reference's .fai index."""
+    return _read_fai(Path(cfg["input"]["reference"]))
 
 
 def _header_contigs(vcf: Path) -> dict[str, int | None]:

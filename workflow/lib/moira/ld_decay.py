@@ -17,7 +17,6 @@ the largest distance; the curve is the binned mean r^2 minus the baseline.
 from __future__ import annotations
 
 import argparse
-import csv
 import json
 import math
 import sys
@@ -27,28 +26,24 @@ import numpy as np
 
 from . import params
 from .genotypes import gt_blocks, open_samples
-from .inputcheck import _read_fai
+from .inputcheck import chromosome_lengths
 from .mask import load_bool_array, read_samples
 from .seeds import derive_seed, global_seed
+from .tables import concat_tsv, write_tsv
 
 DEFAULTS = {"profile": "ld_decay", "window_sizes": [50, 100, 200, 400, 800, 1600],
             "n_reps": [2000, 2000, 1000, 1000, 500, 500], "window_points": 50,
             "baseline_window": 30, "baseline_reps": 200, "n_bins": 200, "min_maf": 0.10}
 
 
-def settings(cfg: dict) -> dict:
-    return params.settings(cfg, "ld_decay", DEFAULTS)
-
-
-def selected_chromosomes(cfg: dict) -> list[str]:
-    return params.selected_chromosomes(cfg, settings(cfg))
+ANALYSIS = params.Analysis("ld_decay", DEFAULTS)
 
 
 def validate(cfg: dict) -> None:
-    s = settings(cfg)
-    found = params.problems(cfg, "ld_decay", s,
-                            positive=("window_points", "baseline_window", "baseline_reps", "n_bins"),
-                            fractions={"min_maf": (-1e-12, 0.5, False)})
+    s = ANALYSIS.settings(cfg)
+    found = ANALYSIS.problems(cfg,
+                              positive=("window_points", "baseline_window", "baseline_reps", "n_bins"),
+                              fractions={"min_maf": (-1e-12, 0.5, False)})
     sizes, reps = s["window_sizes"], s["n_reps"]
     ok = lambda v: isinstance(v, list) and v and all(isinstance(x, int) and not isinstance(x, bool) and x > 1 for x in v)  # noqa: E731
     if not ok(sizes) or not ok(reps):
@@ -103,13 +98,13 @@ def group_snps(cfg: dict, zarr_path: Path, chrom: str, codes: list[str],
                mask: Path | None) -> tuple[np.ndarray, np.ndarray]:
     """Positions and alternate allele counts (n_alt, -1 missing) of the group's
     common biallelic SNPs on one chromosome."""
-    s = settings(cfg)
-    regions = (cfg.get("regions") or {}).get(s.get("region_set") or "", None)
+    s = ANALYSIS.settings(cfg)
+    regions = ANALYSIS.regions(cfg)
     col = {n: i for i, n in enumerate(open_samples(zarr_path))}
     idx = [col[c] for c in codes]
     accessible = None
     if mask:
-        accessible = load_bool_array(mask, _read_fai(Path(cfg["input"]["reference"]))[chrom], chrom)
+        accessible = load_bool_array(mask, chromosome_lengths(cfg)[chrom], chrom)
     pos_out, gn_out = [], []
     for pos, gt in gt_blocks(zarr_path, chrom, regions):
         gt = gt[:, idx]
@@ -133,7 +128,7 @@ def group_snps(cfg: dict, zarr_path: Path, chrom: str, codes: list[str],
 def curve(cfg: dict, pos: np.ndarray, gn: np.ndarray, group: str, chrom: str) -> list[dict]:
     from scipy.stats import binned_statistic
 
-    s = settings(cfg)
+    s = ANALYSIS.settings(cfg)
     seed = global_seed(cfg)
     rng = np.random.default_rng(derive_seed(seed, "ld_decay-baseline", group, chrom))
     _d, r2_perm = collect_ld(pos, gn, s["baseline_reps"], s["baseline_window"], 1, rng, permute=True)
@@ -161,60 +156,12 @@ def curve(cfg: dict, pos: np.ndarray, gn: np.ndarray, group: str, chrom: str) ->
 COLS = ["group", "chrom", "distance", "r2", "baseline", "ld", "n_pairs"]
 
 
-def _fmt(x) -> str:
-    if isinstance(x, (int, np.integer)):
-        return str(int(x))
-    if isinstance(x, str):
-        return x
-    return "" if not np.isfinite(x) else format(float(x), ".10g")
-
-
 def compute(cfg: dict, zarr_path: Path, chrom: str, group: str, samples_tsv: Path,
             mask: Path | None, out: Path) -> None:
     codes = [c for _v, c, g in read_samples(samples_tsv) if g == group]
     pos, gn = group_snps(cfg, zarr_path, chrom, codes, mask)
     rows = curve(cfg, pos, gn, group, chrom)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    with open(out, "w") as fh:
-        fh.write("\t".join(COLS) + "\n")
-        for r in rows:
-            fh.write("\t".join(_fmt(r[c]) for c in COLS) + "\n")
-
-
-def gather(parts: list[Path], out: Path) -> None:
-    with open(out, "w") as fh:
-        fh.write("\t".join(COLS) + "\n")
-        for p in parts:
-            for line in p.read_text().splitlines()[1:]:
-                fh.write(line + "\n")
-
-
-LINESTYLES = ["-", "--", ":", "-."]
-
-
-def plot(cfg: dict, table: Path, groups: list[str], chroms: list[str], colors_tsv: Path, figdir: Path) -> None:
-    from .figures import new_figure, read_colors, save_figure, set_title
-
-    colors = read_colors(colors_tsv)
-    with open(table, newline="") as fh:
-        rows = [r for r in csv.DictReader(fh, delimiter="\t") if r["ld"]]
-    for g in groups:
-        mine = [r for r in rows if r["group"] == g]
-        fig, ax = new_figure("single", height_mm=60)
-        for i, c in enumerate(chroms):  # the group's colour, one line style per chromosome
-            pts = [r for r in mine if r["chrom"] == c]
-            if pts:
-                ax.plot([float(r["distance"]) for r in pts], [float(r["ld"]) for r in pts],
-                        color=colors[g]["color"], linestyle=LINESTYLES[i % len(LINESTYLES)], label=c)
-        ax.set_xscale("log")
-        ax.set_xlabel("Distance (bp)")
-        ax.set_ylabel("r$^2$ minus permutation baseline")
-        if mine:
-            ax.legend(frameon=False, loc="best", title=colors[g]["label"])
-        set_title(ax, f"LD decay, {colors[g]['label']}", cfg)
-        save_figure(fig, figdir, f"ld_decay_{g}",
-                    {"chrom": [r["chrom"] for r in mine], "distance": [r["distance"] for r in mine],
-                     "ld": [r["ld"] for r in mine]}, cfg)
+    write_tsv(out, COLS, rows)
 
 
 def main(argv=None) -> int:
@@ -242,7 +189,8 @@ def main(argv=None) -> int:
     if a.cmd == "compute":
         compute(json.loads(a.config_json), a.zarr, a.chrom, a.group, a.samples, a.mask, a.out)
     elif a.cmd == "gather":
-        gather(a.parts, a.out)
+        concat_tsv(a.parts, a.out)
     else:
+        from .plots.ld_decay import plot
         plot(json.loads(a.config_json), a.table, a.groups, a.chroms, a.colors, a.figdir)
     return 0

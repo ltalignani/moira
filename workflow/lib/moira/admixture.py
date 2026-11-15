@@ -27,19 +27,15 @@ DEFAULTS = {"profile": "admixture", "subsets": 10, "subset_size": 100_000, "repl
             "k_min": 1, "k_max": 5, "min_success_fraction": 0.9, "retries": 5}
 
 
-def settings(cfg: dict) -> dict:
-    return params.settings(cfg, "admixture", DEFAULTS)
+ANALYSIS = params.Analysis("admixture", DEFAULTS)
 
-
-def selected_chromosomes(cfg: dict) -> list[str]:
-    return params.selected_chromosomes(cfg, settings(cfg))
 
 
 def validate(cfg: dict) -> None:
-    s = settings(cfg)
-    found = params.problems(cfg, "admixture", s,
-                            positive=("subsets", "subset_size", "replicates", "k_min", "k_max"),
-                            non_negative=("retries",), fractions={"min_success_fraction": (0, 1, True)})
+    s = ANALYSIS.settings(cfg)
+    found = ANALYSIS.problems(cfg,
+                              positive=("subsets", "subset_size", "replicates", "k_min", "k_max"),
+                              non_negative=("retries",), fractions={"min_success_fraction": (0, 1, True)})
     ks_valid = all(params._is_int(s[k]) and s[k] >= 1 for k in ("k_min", "k_max"))
     if ks_valid and s["k_min"] > s["k_max"]:
         found.append(f"params.admixture: k_min ({s['k_min']}) is larger than k_max ({s['k_max']})")
@@ -47,7 +43,7 @@ def validate(cfg: dict) -> None:
 
 
 def runs(cfg: dict) -> list[tuple[int, int, int]]:
-    s = settings(cfg)
+    s = ANALYSIS.settings(cfg)
     return [(f, k, r) for f in range(1, s["subsets"] + 1) for k in range(s["k_min"], s["k_max"] + 1)
             for r in range(1, s["replicates"] + 1)]
 
@@ -71,13 +67,12 @@ def _set_unplaced_chromosomes(bim: Path) -> None:
 # ---- inputs -----------------------------------------------------------------------------------
 def prepare(cfg: dict, bcfs: list[Path], prefix: Path) -> None:
     """One genome-wide plink set (SNP ids chrom:pos) from the per-chromosome stages."""
-    s = settings(cfg)
+    s = ANALYSIS.settings(cfg)
     prefix.parent.mkdir(parents=True, exist_ok=True)
     regions = ""
-    if s.get("region_set"):
+    if ANALYSIS.regions(cfg):
         bed = prefix.with_suffix(".regions.tsv")
-        bed.write_text("".join(f"{r['chrom']}\t{r['start']}\t{r['end']}\n"
-                               for r in cfg["regions"][s["region_set"]]))
+        bed.write_text("".join(f"{r['chrom']}\t{r['start']}\t{r['end']}\n" for r in ANALYSIS.regions(cfg)))
         regions = f"-R {_q(bed)} "
     concat = " ".join(_q(b) for b in bcfs)
     _sh(f"bcftools concat -a {regions}-Ob -o {_q(prefix)}.tmp.bcf {concat} && "
@@ -97,7 +92,7 @@ def choose_subset(n_snps: int, size: int, seed: int) -> np.ndarray:
 
 
 def make_subset(cfg: dict, prefix: Path, subset: int, out: Path) -> None:
-    s = settings(cfg)
+    s = ANALYSIS.settings(cfg)
     ids = [l.split("\t")[1] for l in prefix.with_suffix(".bim").read_text().splitlines()]
     keep = choose_subset(len(ids), s["subset_size"], derive_seed(global_seed(cfg), "admixture-subset", subset))
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -140,7 +135,7 @@ def run(binary: Path, bed: Path, k: int, seed: int, threads: int, outdir: Path, 
 
 # ---- gather -----------------------------------------------------------------------------------
 def gather(cfg: dict, rundir: Path, samples_tsv: Path, outdir: Path) -> None:
-    s = settings(cfg)
+    s = ANALYSIS.settings(cfg)
     all_runs = runs(cfg)
     rows = []
     for f, k, r in all_runs:
@@ -178,79 +173,6 @@ def gather(cfg: dict, rundir: Path, samples_tsv: Path, outdir: Path) -> None:
 
 
 # ---- figures ----------------------------------------------------------------------------------
-def plot(cfg: dict, outdir: Path, colors_tsv: Path, figdir: Path) -> None:
-    from .figures import OKABE_ITO, new_figure, read_colors, save_figure, set_title
-
-    s = settings(cfg)
-    with open(outdir / "admixture_cv.tsv", newline="") as fh:
-        cv = [r for r in csv.DictReader(fh, delimiter="\t") if r["status"] == "ok"]
-    ks = list(range(s["k_min"], s["k_max"] + 1))
-    fig, ax = new_figure("single", height_mm=60)
-    data = [[float(r["cv_error"]) for r in cv if int(r["K"]) == k] for k in ks]
-    present = [(k, d) for k, d in zip(ks, data) if d]
-    if present:
-        ax.violinplot([d for _k, d in present], positions=[k for k, _d in present], showmedians=True)
-        for k, d in present:
-            ax.scatter([k] * len(d), d, s=3, color="#333333", zorder=3)
-    ax.set_xticks(ks)
-    ax.set_xlabel("K")
-    ax.set_ylabel("Cross-validation error")
-    set_title(ax, "ADMIXTURE cross-validation error", cfg)
-    save_figure(fig, figdir, "admixture_cv_error",
-                {"K": [r["K"] for r in cv], "subset": [r["subset"] for r in cv],
-                 "replicate": [r["replicate"] for r in cv], "cv_error": [r["cv_error"] for r in cv]}, cfg)
-
-    # change of the mean cross-validation error from the previous K
-    means = {k: float(np.mean(d)) for k, d in zip(ks, data) if d}
-    pairs = [(k, means[k] - means[k - 1]) for k in ks if k in means and k - 1 in means]
-    fig, ax = new_figure("single", height_mm=60)
-    if pairs:
-        ax.bar([k for k, _d in pairs], [d for _k, d in pairs], color="#555555")
-        ax.axhline(0, color="#000000", linewidth=0.6)
-    ax.set_xticks(ks)
-    ax.set_xlabel("K")
-    ax.set_ylabel("Change in mean CV error from K-1")
-    set_title(ax, "ADMIXTURE cross-validation error change", cfg)
-    save_figure(fig, figdir, "admixture_cv_delta",
-                {"K": [k for k, _d in pairs], "delta_mean_cv_error": [d for _k, d in pairs]}, cfg)
-
-    labels = {g: v["label"] for g, v in read_colors(colors_tsv).items()}
-    for k in ks:
-        with open(outdir / f"admixture_Q_K{k}.tsv", newline="") as fh:
-            q = list(csv.DictReader(fh, delimiter="\t"))
-        fig, ax = new_figure("double", height_mm=45)
-        clusters = [f"Q{i}" for i in range(1, k + 1)]
-        if not q:
-            ax.text(0.5, 0.5, f"no successful ADMIXTURE run for K={k}", ha="center", va="center",
-                    transform=ax.transAxes)
-            ax.set_axis_off()
-            save_figure(fig, figdir, f"admixture_q_K{k}", {"code": []}, cfg)
-            continue
-        # samples ordered by group, then by their main cluster
-        q.sort(key=lambda r: (r["group"], -max(float(r[c]) for c in clusters)
-                              if k == 1 else int(np.argmax([float(r[c]) for c in clusters]))))
-        x = np.arange(len(q))
-        bottom = np.zeros(len(q))
-        for i, c in enumerate(clusters):
-            h = np.array([float(r[c]) for r in q])
-            ax.bar(x, h, bottom=bottom, width=1.0, color=OKABE_ITO[i % len(OKABE_ITO)], linewidth=0)
-            bottom += h
-        groups = [r["group"] for r in q]
-        starts = [i for i in range(len(groups)) if i == 0 or groups[i] != groups[i - 1]]
-        for i in starts[1:]:
-            ax.axvline(i - 0.5, color="white", linewidth=0.8)
-        ends = starts[1:] + [len(groups)]
-        ax.set_xticks([(a + b - 1) / 2 for a, b in zip(starts, ends)])
-        ax.set_xticklabels([labels.get(groups[a], groups[a]) for a in starts])
-        ax.set_xlim(-0.5, len(q) - 0.5)
-        ax.set_ylim(0, 1)
-        ax.set_ylabel(f"Ancestry (K={k})")
-        set_title(ax, f"ADMIXTURE K={k}", cfg)
-        save_figure(fig, figdir, f"admixture_q_K{k}",
-                    {"code": [r["code"] for r in q], "group": groups,
-                     **{c: [r[c] for r in q] for c in clusters}}, cfg)
-
-
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -296,5 +218,6 @@ def main(argv=None) -> int:
     elif a.cmd == "gather":
         gather(cfg, a.rundir, a.samples, a.outdir)
     else:
+        from .plots.admixture import plot
         plot(cfg, a.outdir, a.colors, a.figdir)
     return 0

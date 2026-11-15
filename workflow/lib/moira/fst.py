@@ -11,7 +11,6 @@ contrast A_vs_B with A before B) and the matrices give both directions.
 from __future__ import annotations
 
 import argparse
-import csv
 import json
 import math
 import sys
@@ -22,20 +21,16 @@ import numpy as np
 from . import params
 from .genotypes import gt_blocks, open_samples
 from .mask import read_samples
+from .tables import read_tsv, write_tsv
 
 DEFAULTS = {"profile": "fst", "block_variants": 10_000}
 
 
-def settings(cfg: dict) -> dict:
-    return params.settings(cfg, "fst", DEFAULTS)
-
-
-def selected_chromosomes(cfg: dict) -> list[str]:
-    return params.selected_chromosomes(cfg, settings(cfg))
+ANALYSIS = params.Analysis("fst", DEFAULTS)
 
 
 def validate(cfg: dict) -> None:
-    params.raise_if(params.problems(cfg, "fst", settings(cfg), positive=("block_variants",)))
+    params.raise_if(ANALYSIS.problems(cfg, positive=("block_variants",)))
 
 
 def computed_contrasts(contrasts: list[str], groups: list[str]) -> list[str]:
@@ -54,8 +49,7 @@ def allele_counts(cfg: dict, zarrs: list[Path], chroms: list[str], samples_tsv: 
                   groups: tuple[str, str], block: int = 50_000) -> tuple[np.ndarray, np.ndarray]:
     """Reference and alternate allele counts of each group at every site (biallelic
     stage), read by blocks of sites so memory does not grow with chromosome length."""
-    s = settings(cfg)
-    regions = (cfg.get("regions") or {}).get(s.get("region_set") or "", None)
+    regions = ANALYSIS.regions(cfg)
     group_of = {c: g for _v, c, g in read_samples(samples_tsv)}
     acs = ([], [])
     for chrom, path in zip(chroms, zarrs):
@@ -91,32 +85,19 @@ def hudson(ac1: np.ndarray, ac2: np.ndarray, blen: int) -> dict:
             "n_variants": len(ac1), "n_blocks": n_blocks}
 
 
-def _fmt(x) -> str:
-    return "" if x is None or (isinstance(x, float) and math.isnan(x)) else format(float(x), ".10g")
-
-
 PAIR_COLS = ["group1", "group2", "fst", "se", "z", "n_variants", "n_blocks"]
 
 
 def compute(cfg: dict, zarrs: list[Path], chroms: list[str], samples_tsv: Path,
             group1: str, group2: str, out: Path) -> None:
     ac1, ac2 = allele_counts(cfg, zarrs, chroms, samples_tsv, (group1, group2))
-    r = hudson(ac1, ac2, settings(cfg)["block_variants"])
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text("\t".join(PAIR_COLS) + "\n" + "\t".join(
-        [group1, group2, _fmt(r["fst"]), _fmt(r["se"]), _fmt(r["z"]), str(r["n_variants"]), str(r["n_blocks"])]) + "\n")
+    r = hudson(ac1, ac2, ANALYSIS.settings(cfg)["block_variants"])
+    write_tsv(out, PAIR_COLS, [{"group1": group1, "group2": group2, **r}])
 
 
 def gather(parts: list[Path], groups: list[str], outdir: Path) -> None:
-    rows = []
-    for p in parts:
-        with open(p, newline="") as fh:
-            rows += list(csv.DictReader(fh, delimiter="\t"))
-    outdir.mkdir(parents=True, exist_ok=True)
-    with open(outdir / "fst_pairs.tsv", "w") as fh:
-        fh.write("\t".join(PAIR_COLS) + "\n")
-        for r in rows:
-            fh.write("\t".join(r[c] for c in PAIR_COLS) + "\n")
+    rows = [r for p in parts for r in read_tsv(p)]
+    write_tsv(outdir / "fst_pairs.tsv", PAIR_COLS, rows)
     by = {}
     for r in rows:
         by[(r["group1"], r["group2"])] = by[(r["group2"], r["group1"])] = r
@@ -126,29 +107,6 @@ def gather(parts: list[Path], groups: list[str], outdir: Path) -> None:
             fh.write("\t".join(["group", *groups]) + "\n")
             for a in groups:
                 fh.write("\t".join([a, *("" if a == b else by[(a, b)][key] for b in groups)]) + "\n")
-
-
-def plot(cfg: dict, outdir: Path, colors_tsv: Path, figdir: Path) -> None:
-    from .figures import heatmap, read_colors, save_figure, set_title
-
-    with open(outdir / "fst.tsv", newline="") as fh:
-        rows = list(csv.DictReader(fh, delimiter="\t"))
-    with open(outdir / "fst_zscore.tsv", newline="") as fh:
-        zrows = {r["group"]: r for r in csv.DictReader(fh, delimiter="\t")}
-    with open(outdir / "fst_se.tsv", newline="") as fh:
-        serows = {r["group"]: r for r in csv.DictReader(fh, delimiter="\t")}
-    groups = [r["group"] for r in rows]
-    labels = {g: v["label"] for g, v in read_colors(colors_tsv).items()}
-    m = np.array([[float(r[b]) if r[b] else np.nan for b in groups] for r in rows])
-    notes = [[(f"{m[i, j]:.3f}" + (f"\nz={float(zrows[a][b]):.1f}" if zrows[a][b] else "")) if i != j else ""
-              for j, b in enumerate(groups)] for i, a in enumerate(groups)]
-    fig, ax = heatmap(m, groups, labels, "Hudson Fst", notes)
-    set_title(ax, "Pairwise Hudson Fst", cfg)
-    pairs_ = [(a, b) for a in groups for b in groups if a != b]
-    save_figure(fig, figdir, "fst_heatmap",
-                {"group1": [a for a, _b in pairs_], "group2": [b for _a, b in pairs_],
-                 "fst": [rows[groups.index(a)][b] for a, b in pairs_],
-                 "se": [serows[a][b] for a, b in pairs_], "z": [zrows[a][b] for a, b in pairs_]}, cfg)
 
 
 def main(argv=None) -> int:
@@ -177,5 +135,6 @@ def main(argv=None) -> int:
     elif a.cmd == "gather":
         gather(a.parts, a.groups, a.outdir)
     else:
+        from .plots.fst import plot
         plot(json.loads(a.config_json), a.outdir, a.colors, a.figdir)
     return 0

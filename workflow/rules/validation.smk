@@ -41,7 +41,7 @@ rule validate:
         "../envs/python-popgen.yaml"
     threads: 1
     resources:
-        mem_mb=lambda wc, attempt: 2000 * attempt,
+        mem_mb=attempt_mem(2000),
     benchmark:
         RESULTS / "benchmarks" / "validate.tsv"
     shell:

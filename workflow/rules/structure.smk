@@ -1,17 +1,16 @@
 # Structure: PCA, local PCA and ADMIXTURE (more analyses follow in later tickets).
 from moira import admixture as moira_admixture
 from moira import localpca as moira_localpca
+from moira.plots import localpca as moira_localpca_plots
 from moira import pca as moira_pca
 
 PCA_DIR = RESULTS / "structure" / "pca"
 PCA_SCRIPT = Path(workflow.basedir) / "scripts" / "structure_pca.py"
-_FIG_FORMATS = (config.get("figures") or {}).get("formats", ["png", "pdf"]) + ["csv"]
-PCA_FIGURES = [PCA_DIR / "figures" / f"{n}.{e}"
-               for n in ("pca_scree", "pca_pc1_pc2", "pca_pc3_pc4") for e in _FIG_FORMATS]
+PCA_FIGURES = figure_files(PCA_DIR / "figures", ["pca_scree", "pca_pc1_pc2", "pca_pc3_pc4"])
 
 if enable_analysis("pca", moira_pca):
-    PCA_CHROMS = moira_pca.selected_chromosomes(config)
-    PCA_PROFILE = moira_pca.settings(config)["profile"]
+    PCA_CHROMS = moira_pca.ANALYSIS.chromosomes(config)
+    PCA_PROFILE = moira_pca.ANALYSIS.settings(config)["profile"]
     TARGETS += [PCA_DIR / "pca_coords.tsv", *PCA_FIGURES]
 else:
     PCA_CHROMS, PCA_PROFILE = [], "pca"
@@ -36,7 +35,7 @@ rule structure_pca_run:
         "../envs/python-popgen.yaml"
     threads: 1
     resources:
-        mem_mb=lambda wc, attempt: 8000 * attempt,
+        mem_mb=attempt_mem(8000),
     benchmark:
         RESULTS / "benchmarks" / "structure_pca_run.tsv"
     shell:
@@ -62,7 +61,7 @@ rule structure_pca_figures:
         "../envs/python-popgen.yaml"
     threads: 1
     resources:
-        mem_mb=lambda wc, attempt: 4000 * attempt,
+        mem_mb=attempt_mem(4000),
     benchmark:
         RESULTS / "benchmarks" / "structure_pca_figures.tsv"
     shell:
@@ -74,13 +73,13 @@ rule structure_pca_figures:
 LOSTRUCT_COMMIT = "93ad59309151e44d2d3d0d7748cdc92f6121f564"
 LPCA_DIR = RESULTS / "structure" / "localpca"
 LPCA_SCRIPT = Path(workflow.basedir) / "scripts" / "structure_localpca.py"
-_lpca = moira_localpca.settings(config)
+_lpca = moira_localpca.ANALYSIS.settings(config)
 LPCA_RLIB = Path(_lpca.get("r_library") or SCRATCH / "R") / f"lostruct-{LOSTRUCT_COMMIT[:12]}"
 
 if enable_analysis("localpca", moira_localpca):
-    LPCA_CHROMS = moira_localpca.selected_chromosomes(config)
-    LPCA_FIGURES = [LPCA_DIR / "figures" / f"localpca_{w}_{c}.{e}"
-                    for c in LPCA_CHROMS for w in moira_localpca.FIGURES for e in _FIG_FORMATS]
+    LPCA_CHROMS = moira_localpca.ANALYSIS.chromosomes(config)
+    LPCA_FIGURES = figure_files(LPCA_DIR / "figures", [f"localpca_{w}_{c}" for c in LPCA_CHROMS
+                                                        for w in moira_localpca_plots.FIGURES])
     TARGETS += [LPCA_DIR / "localpca_mds.tsv", LPCA_DIR / "localpca_outlier_regions.tsv", *LPCA_FIGURES]
 else:
     LPCA_CHROMS, LPCA_FIGURES = [], []
@@ -99,7 +98,7 @@ rule structure_localpca_install:
         "../envs/r-lostruct.yaml"
     threads: 1
     resources:
-        mem_mb=lambda wc, attempt: 2000 * attempt,
+        mem_mb=attempt_mem(2000),
     benchmark:
         RESULTS / "benchmarks" / "structure_localpca_install.tsv"
     shell:
@@ -119,7 +118,7 @@ rule structure_localpca_genotypes:
         "../envs/python-popgen.yaml"
     threads: 1
     resources:
-        mem_mb=lambda wc, attempt: 4000 * attempt,
+        mem_mb=attempt_mem(4000),
     benchmark:
         RESULTS / "benchmarks" / "structure_localpca_genotypes" / "{chrom}.tsv"
     shell:
@@ -146,7 +145,7 @@ rule structure_localpca_run:
         "../envs/r-lostruct.yaml"
     threads: 1
     resources:
-        mem_mb=lambda wc, attempt: 8000 * attempt,
+        mem_mb=attempt_mem(8000),
     benchmark:
         RESULTS / "benchmarks" / "structure_localpca_run" / "{chrom}.tsv"
     shell:
@@ -169,7 +168,7 @@ rule structure_localpca_gather:
         "../envs/python-popgen.yaml"
     threads: 1
     resources:
-        mem_mb=lambda wc, attempt: 2000 * attempt,
+        mem_mb=attempt_mem(2000),
     benchmark:
         RESULTS / "benchmarks" / "structure_localpca_gather.tsv"
     shell:
@@ -193,7 +192,7 @@ rule structure_localpca_figures:
         "../envs/python-popgen.yaml"
     threads: 1
     resources:
-        mem_mb=lambda wc, attempt: 4000 * attempt,
+        mem_mb=attempt_mem(4000),
     benchmark:
         RESULTS / "benchmarks" / "structure_localpca_figures.tsv"
     shell:
@@ -205,18 +204,18 @@ rule structure_localpca_figures:
 ADM_DIR = RESULTS / "structure" / "admixture"
 ADM_WORK = SCRATCH / "admixture"
 ADM_SCRIPT = Path(workflow.basedir) / "scripts" / "structure_admixture.py"
-_adm = moira_admixture.settings(config)
+_adm = moira_admixture.ANALYSIS.settings(config)
 # Each run is retried (memory grows per attempt); a run that still fails on its last
 # attempt is recorded as failed instead of stopping the gather step. The retry count
 # is set on the rule so the run knows which attempt is its last.
 ADM_RETRIES = _adm["retries"]
 
 if enable_analysis("admixture", moira_admixture):
-    ADM_CHROMS = moira_admixture.selected_chromosomes(config)
+    ADM_CHROMS = moira_admixture.ANALYSIS.chromosomes(config)
     ADM_RUNS = moira_admixture.runs(config)
     ADM_KS = list(range(_adm["k_min"], _adm["k_max"] + 1))
-    ADM_FIGURES = [ADM_DIR / "figures" / f"{n}.{e}" for e in _FIG_FORMATS
-                   for n in ["admixture_cv_error", "admixture_cv_delta", *(f"admixture_q_K{k}" for k in ADM_KS)]]
+    ADM_FIGURES = figure_files(ADM_DIR / "figures", ["admixture_cv_error", "admixture_cv_delta",
+                                                     *(f"admixture_q_K{k}" for k in ADM_KS)])
     TARGETS += [ADM_DIR / "admixture_cv.tsv", *ADM_FIGURES]
 else:
     ADM_CHROMS, ADM_RUNS, ADM_KS, ADM_FIGURES = [], [], [], []
@@ -238,7 +237,7 @@ rule structure_admixture_prepare:
         "../envs/cli-genomics.yaml"
     threads: 1
     resources:
-        mem_mb=lambda wc, attempt: 4000 * attempt,
+        mem_mb=attempt_mem(4000),
     benchmark:
         RESULTS / "benchmarks" / "structure_admixture_prepare.tsv"
     shell:
@@ -264,7 +263,7 @@ rule structure_admixture_subset:
         "../envs/cli-genomics.yaml"
     threads: 1
     resources:
-        mem_mb=lambda wc, attempt: 4000 * attempt,
+        mem_mb=attempt_mem(4000),
     benchmark:
         RESULTS / "benchmarks" / "structure_admixture_subset" / "F{subset}.tsv"
     shell:
@@ -295,7 +294,7 @@ rule structure_admixture_run:
         "../envs/python-popgen.yaml"
     threads: 4
     resources:
-        mem_mb=lambda wc, attempt: 4000 * attempt,
+        mem_mb=attempt_mem(4000),
         attempt=lambda wc, attempt: attempt,
     benchmark:
         RESULTS / "benchmarks" / "structure_admixture_run" / "F{subset}_K{k}_r{replicate}.tsv"
@@ -324,7 +323,7 @@ rule structure_admixture_gather:
         "../envs/python-popgen.yaml"
     threads: 1
     resources:
-        mem_mb=lambda wc, attempt: 2000 * attempt,
+        mem_mb=attempt_mem(2000),
     benchmark:
         RESULTS / "benchmarks" / "structure_admixture_gather.tsv"
     shell:
@@ -350,7 +349,7 @@ rule structure_admixture_figures:
         "../envs/python-popgen.yaml"
     threads: 1
     resources:
-        mem_mb=lambda wc, attempt: 4000 * attempt,
+        mem_mb=attempt_mem(4000),
     benchmark:
         RESULTS / "benchmarks" / "structure_admixture_figures.tsv"
     shell:
