@@ -1,4 +1,4 @@
-# Demography: GONE2 (independent-runs mode).
+# Demography: GONE2 (independent-runs mode) and its robustness statistic G.
 from moira import gone2 as moira_gone2
 
 GONE2_DIR = RESULTS / "demography" / "gone2"
@@ -9,7 +9,7 @@ GONE2_MASKING = "masked" if use_mask(config, "gone2") else "unmasked"
 # each run is retried (memory grows per attempt); a run that still fails on its last
 # attempt is recorded as failed instead of stopping the gather step
 GONE2_RETRIES = _gone2["retries"]
-GONE2_GROUPS, GONE2_CHROMS, GONE2_FIGURES = [], [], []
+GONE2_GROUPS, GONE2_CHROMS, GONE2_FIGURES, GONE2_G_FIGURES = [], [], [], []
 
 if enable_analysis("gone2", moira_gone2):
     _policy = moira_groups.group_policy("gone2", GROUPS, config["min_group_size"])
@@ -19,12 +19,16 @@ if enable_analysis("gone2", moira_gone2):
         warn("gone2: no callable mask (params.gone2.use_mask is false)")
     if GONE2_GROUPS:
         GONE2_FIGURES = figure_files(GONE2_DIR / "figures", [*(f"gone2_{g}" for g in GONE2_GROUPS), "gone2_overlay"])
-        TARGETS += [*(GONE2_DIR / f"{g}.summary.tsv" for g in GONE2_GROUPS), *GONE2_FIGURES]
+        GONE2_G_FIGURES = figure_files(GONE2_DIR / "figures", [f"gone2_robustness_{g}" for g in GONE2_GROUPS])
+        TARGETS += [*(GONE2_DIR / f"{g}.summary.tsv" for g in GONE2_GROUPS), *GONE2_FIGURES,
+                    GONE2_DIR / "gone2_robustness.tsv", *GONE2_G_FIGURES]
     else:
         warn("gone2: no group reaches the minimum group size; no GONE2 run")
-    dashboard_entry("gone2", "GONE2 (Ne from linkage disequilibrium, independent runs)", GONE2_FIGURES,
-                    [GONE2_DIR / f"{g}.{t}.tsv" for g in GONE2_GROUPS for t in ("summary", "replicates", "chromosomes")],
-                    _gone2, ["gone2-vs-gone1", "generation-labels", "derived-seeds"])
+    dashboard_entry("gone2", "GONE2 (Ne from linkage disequilibrium, independent runs)",
+                    [*GONE2_FIGURES, *GONE2_G_FIGURES],
+                    [*(GONE2_DIR / f"{g}.{t}.tsv" for g in GONE2_GROUPS for t in ("summary", "replicates", "chromosomes")),
+                     *([GONE2_DIR / "gone2_robustness.tsv"] if GONE2_GROUPS else [])],
+                    _gone2, ["gone2-vs-gone1", "generation-labels", "derived-seeds", "gone2-g-generation-mapping"])
 
 
 rule demography_gone2_prepare:
@@ -130,3 +134,57 @@ rule demography_gone2_figures:
     shell:
         "python {params.script:q} plot --config-json {params.cfg:q} --summaries {input.summaries:q} "
         "--groups {params.groups} --colors {input.colors:q} --figdir {params.figdir:q} 2> {log:q}"
+
+
+# robustness statistic G = n·sqrt(theta)/Ne per generation (moira.gone2.run_g), on the
+# successful independent runs; no validation reference (BLAG GONE2 robustness notebooks)
+rule demography_gone2_robustness:
+    input:
+        [moira_gone2.run_dir(GONE2_DIR / "runs", g, i) / "status.json"
+         for g in GONE2_GROUPS for i in moira_gone2.run_numbers(config)],
+    output:
+        GONE2_DIR / "gone2_robustness.tsv",
+    params:
+        cfg=cfg_json("params", "species", analysis="gone2"),
+        script=GONE2_SCRIPT,
+        groups=GONE2_GROUPS,
+        rundir=GONE2_DIR / "runs",
+    log:
+        RESULTS / "logs" / "demography_gone2_robustness.log",
+    conda:
+        "../envs/python-popgen.yaml"
+    threads: 1
+    resources:
+        mem_mb=attempt_mem(2000),
+    benchmark:
+        RESULTS / "benchmarks" / "demography_gone2_robustness.tsv"
+    shell:
+        "python {params.script:q} robustness --config-json {params.cfg:q} --groups {params.groups} "
+        "--rundir {params.rundir:q} --out {output:q} 2> {log:q}"
+
+
+rule demography_gone2_robustness_figures:
+    input:
+        table=GONE2_DIR / "gone2_robustness.tsv",
+        summaries=[GONE2_DIR / f"{g}.summary.tsv" for g in GONE2_GROUPS],
+        colors=FIG_DIR / "colors.tsv",
+    output:
+        GONE2_G_FIGURES,
+    params:
+        cfg=cfg_json("params", "figures", analysis="gone2"),
+        script=GONE2_SCRIPT,
+        groups=GONE2_GROUPS,
+        figdir=GONE2_DIR / "figures",
+    log:
+        RESULTS / "logs" / "demography_gone2_robustness_figures.log",
+    conda:
+        "../envs/python-popgen.yaml"
+    threads: 1
+    resources:
+        mem_mb=attempt_mem(4000),
+    benchmark:
+        RESULTS / "benchmarks" / "demography_gone2_robustness_figures.tsv"
+    shell:
+        "python {params.script:q} plot-robustness --config-json {params.cfg:q} --table {input.table:q} "
+        "--summaries {input.summaries:q} --groups {params.groups} --colors {input.colors:q} "
+        "--figdir {params.figdir:q} 2> {log:q}"

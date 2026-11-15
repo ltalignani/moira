@@ -8,13 +8,15 @@ rate left out, since GONE2 refuses them) -> one job per run with its own seed
 derived from the global seed, the group and the run number (each run keeps
 GONE2's _GONE2_Ne, _GONE2_d2 and _GONE2_STATS) -> gather: replicate matrix and
 per-generation mean with a 95% t-interval, on GONE2's own generation labels,
-with years when species.generation_time is set -> figures.
+with years when species.generation_time is set -> figures. Then the robustness
+statistic G per generation (see `run_g`), its table and one figure per group.
 """
 from __future__ import annotations
 
 import argparse
 import json
 import math
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -25,7 +27,7 @@ from .stages import _q, _sh, regions_option
 from .tables import read_tsv, write_tsv
 
 DEFAULTS = {"genotype_type": 0, "snps": 1_000_000, "maf": None, "structure": False, "threads": 4,
-            "runs": 30, "min_success_fraction": 0.9, "retries": 5}
+            "runs": 30, "min_success_fraction": 0.9, "retries": 5, "g_thresholds": [10, 100]}
 GENOTYPE_TYPES = {0: "unphased diploids", 1: "haploids", 2: "phased diploids", 3: "low-coverage"}
 MIN_CHROMOSOME_CM = 20.0  # GONE2 stops on any chromosome spanning less
 MAX_LOCI = 2_000_000  # GONE2's default build (MAXLOCI) reads at most this many loci
@@ -43,6 +45,10 @@ def validate(cfg: dict) -> None:
     maf = s["maf"]
     if maf is not None and not (isinstance(maf, (int, float)) and not isinstance(maf, bool) and 0 < maf < 0.5):
         found.append(f"params.gone2.maf must be empty or between 0 and 0.5, not {maf!r}")
+    th = s["g_thresholds"]
+    if not (isinstance(th, list) and len(th) == 2
+            and all(isinstance(x, (int, float)) and not isinstance(x, bool) and x > 0 for x in th) and th[0] < th[1]):
+        found.append(f"params.gone2.g_thresholds must be two increasing positive numbers, not {th!r}")
     if not isinstance(s["structure"], bool):
         found.append(f"params.gone2.structure must be true or false, not {s['structure']!r}")
     params.raise_if(found)
@@ -196,6 +202,65 @@ def gather(cfg: dict, group: str, rundir: Path, out_replicates: Path, out_summar
     write_tsv(out_summary, ["generation", "years", "n_runs", "ne_mean", "ne_ci_low", "ne_ci_high"], rows)
 
 
+# ---- robustness statistic -----------------------------------------------------------------------
+N_EFFECTIVE = re.compile(r"# Effective Number of individuals for correlations.*?:\n\s*([^\n#]+)")
+
+
+def n_effective(stats_path: Path) -> float:
+    """n: "Effective Number of individuals for correlations (corrected for missing
+    genotypes)" from a run's _GONE2_STATS file."""
+    m = N_EFFECTIVE.search(Path(stats_path).read_text())
+    if m is None:
+        raise ValueError(f"effective number of individuals not found in {stats_path}")
+    return float(m.group(1))
+
+
+def run_g(cfg: dict, outdir: Path) -> list[dict]:
+    """G = n·sqrt(theta)/Ne per generation for one run (Santiago et al. 2020,
+    supplementary section 11). theta is the number of SNP pairs of a recombination
+    bin c, mapped to generation round(1/(2c)) and summed over bins mapped to the same
+    generation; only generations GONE2 estimated Ne for are kept (a sparse curve).
+    The mapping is an approximation for the diagnostic only (divergences register:
+    gone2-g-generation-mapping)."""
+    n = n_effective(output_file(cfg, outdir, "STATS"))
+    ne = read_ne(output_file(cfg, outdir, "Ne"))
+    theta: dict[int, int] = {}
+    for r in read_tsv(output_file(cfg, outdir, "d2")):
+        g = round(1 / (2 * float(r["c_bin"])))
+        theta[g] = theta.get(g, 0) + int(r["number_of_SNP_pairs"])
+    return [{"generation": g, "theta": t, "n": n, "ne": ne[g], "g": n * math.sqrt(t) / ne[g]}
+            for g, t in sorted(theta.items()) if g in ne]
+
+
+def reliability(g: float, thresholds: list[float]) -> str:
+    """low below the first threshold, minimal between the two, good from the second."""
+    return "low" if g < thresholds[0] else ("minimal" if g < thresholds[1] else "good")
+
+
+def robustness(cfg: dict, groups: list[str], rundir: Path, out: Path) -> None:
+    """G on the successful independent runs of every group: per generation the mean
+    and 95% t-interval over runs (like Ne), with the means of n, theta and Ne."""
+    s = ANALYSIS.settings(cfg)
+    gen_time = cfg["species"].get("generation_time")
+    rows = []
+    for group in groups:
+        per_gen: dict[int, list[dict]] = {}
+        for i in run_numbers(cfg):
+            outdir = run_dir(rundir, group, i)
+            if json.loads((outdir / "status.json").read_text())["status"] != "ok":
+                continue
+            for r in run_g(cfg, outdir):
+                per_gen.setdefault(r["generation"], []).append(r)
+        for g, rs in sorted(per_gen.items()):
+            mean, low, high = t_interval([r["g"] for r in rs])
+            rows.append({"group": group, "generation": g, "years": g * gen_time if gen_time else None,
+                         "n_runs": len(rs), **{k: sum(r[k] for r in rs) / len(rs) for k in ("n", "theta", "ne")},
+                         "g_mean": mean, "g_ci_low": low, "g_ci_high": high,
+                         "reliability": reliability(mean, s["g_thresholds"])})
+    write_tsv(out, ["group", "generation", "years", "n_runs", "n", "theta", "ne", "g_mean", "g_ci_low", "g_ci_high",
+                    "reliability"], rows)
+
+
 # ---- CLI ----------------------------------------------------------------------------------------
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
@@ -219,12 +284,22 @@ def main(argv=None) -> int:
     g.add_argument("--rundir", required=True, type=Path)
     g.add_argument("--replicates", required=True, type=Path)
     g.add_argument("--summary", required=True, type=Path)
+    rb = sub.add_parser("robustness")
+    rb.add_argument("--groups", nargs="+", required=True)
+    rb.add_argument("--rundir", required=True, type=Path)
+    rb.add_argument("--out", required=True, type=Path)
+    rp = sub.add_parser("plot-robustness")
+    rp.add_argument("--table", required=True, type=Path)
+    rp.add_argument("--summaries", nargs="+", required=True, type=Path)
+    rp.add_argument("--groups", nargs="+", required=True)
+    rp.add_argument("--colors", required=True, type=Path)
+    rp.add_argument("--figdir", required=True, type=Path)
     f = sub.add_parser("plot")
     f.add_argument("--summaries", nargs="+", required=True, type=Path)
     f.add_argument("--groups", nargs="+", required=True)
     f.add_argument("--colors", required=True, type=Path)
     f.add_argument("--figdir", required=True, type=Path)
-    for x in (p, r, g, f):
+    for x in (p, r, g, rb, rp, f):
         x.add_argument("--config-json", required=True)
     a = ap.parse_args(argv)
     cfg = json.loads(a.config_json)
@@ -234,6 +309,11 @@ def main(argv=None) -> int:
         return run(cfg, a.binary, a.vcf, a.group, a.run, a.threads, a.outdir, a.attempt >= a.max_attempts)
     elif a.cmd == "gather":
         gather(cfg, a.group, a.rundir, a.replicates, a.summary)
+    elif a.cmd == "robustness":
+        robustness(cfg, a.groups, a.rundir, a.out)
+    elif a.cmd == "plot-robustness":
+        from .plots.gone2 import plot_robustness
+        plot_robustness(cfg, a.table, dict(zip(a.groups, a.summaries)), a.colors, a.figdir)
     else:
         from .plots.gone2 import plot
         plot(cfg, dict(zip(a.groups, a.summaries)), a.colors, a.figdir)

@@ -58,3 +58,31 @@ def plot(cfg: dict, summaries: dict[str, Path], colors_tsv: Path, figdir: Path) 
         ax.legend(frameon=False, loc="best")
     _finish(ax, col, "GONE2, all groups", cfg)
     save_figure(fig, figdir, "gone2_overlay", data, cfg)
+
+
+def plot_robustness(cfg: dict, table: Path, summaries: dict[str, Path], colors_tsv: Path, figdir: Path) -> None:
+    """Per group: Ne (mean and interval, log, left axis) and G (right axis, markers joined
+    by a dashed line, since the curve is interpolated across sparse bins), with the
+    reliability thresholds. The main GONE2 figures stay unshaded."""
+    from ..gone2 import ANALYSIS
+    low, high = ANALYSIS.settings(cfg)["g_thresholds"]
+    colors = read_colors(colors_tsv)
+    g_rows = read_tsv(table)
+    for g, path in summaries.items():
+        ne_rows = read_tsv(path)
+        col = _time_column(ne_rows)
+        mine = [r for r in g_rows if r["group"] == g]
+        fig, ax = new_figure("single", height_mm=60)
+        _draw(ax, ne_rows, colors[g]["color"])
+        ax2 = ax.twinx()
+        x = _series(mine, col)
+        ax2.plot(x, _series(mine, "g_mean"), color="#000000", linestyle="--", linewidth=0.8, marker="o",
+                 markersize=2.5)
+        ax2.axhline(low, color="#D55E00", linestyle=":", linewidth=0.8)
+        ax2.axhline(high, color="#777777", linestyle=":", linewidth=0.8)
+        ax2.set_ylim(bottom=0)
+        ax2.set_ylabel(f"G (dotted: {low:g}, {high:g})")
+        _finish(ax, col, f"GONE2 robustness, {colors[g]['label']}", cfg)
+        save_figure(fig, figdir, f"gone2_robustness_{g}",
+                    {col: x, **{k: _series(mine, k) for k in ("g_mean", "g_ci_low", "g_ci_high")},
+                     "reliability": [r["reliability"] for r in mine]}, cfg)

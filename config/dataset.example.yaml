@@ -77,6 +77,7 @@ analyses: []        # e.g. [pca, localpca, fst, gone2]; optional module pong (wi
 #     threads: 4            # per run (-t); runs in parallel = Snakemake cores / threads
 #     min_success_fraction: 0.9
 #     retries: 5
+#     g_thresholds: [10, 100]   # robustness G: low below the first, good from the second
 #     use_mask: true        # on the group's callable mask
 #     chromosomes: []       # default: all autosomes; those spanning < 20 cM are left out (GONE2 refuses them)
 #     region_set: null

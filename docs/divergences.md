@@ -40,3 +40,6 @@ why, and how the two are compared instead of numerically.
 
 ## scikit-allel2-version
 **What:** Moira pins scikit-allel2 2.0.0 (PyPI) while legacy notebooks ran other builds. **Why:** reproducibility until 2.1 is published and tested. **Compare:** numerical agreement within tolerance expected; differences are reported, not failed.
+
+## gone2-g-generation-mapping
+**What:** the robustness statistic G maps each recombination bin c of GONE2's _d2 file to generation round(1/(2c)) and sums the SNP pairs of bins mapped to the same generation. **Why:** GONE2's inference has no one-to-one bin-to-generation correspondence (every bin informs every past generation); the mapping is the classical LD-Ne approximation, used for this diagnostic only. **Compare:** not compared (no reference result); same method as the BLAG GONE2 robustness notebooks.

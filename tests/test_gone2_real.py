@@ -58,3 +58,12 @@ def test_same_seed_gives_identical_results(real, run_snakemake, dataset, tmp_pat
     again = run_workflow(run_snakemake, dataset, tmp_path)
     for g in GROUPS:
         assert (again / f"{g}.replicates.tsv").read_bytes() == (real / f"{g}.replicates.tsv").read_bytes(), g
+
+
+def test_robustness_statistic_from_real_gone2_files(real):
+    """The real _d2 and _STATS files feed G: a sparse curve within GONE2's generations."""
+    rows = read_tsv(real / "gone2_robustness.tsv")
+    for g in GROUPS:
+        mine = [r for r in rows if r["group"] == g]
+        assert 5 <= len(mine) <= 150, (g, len(mine))
+        assert all(float(r["g_mean"]) > 0 and float(r["n"]) > 0 for r in mine)
