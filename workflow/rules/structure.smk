@@ -12,6 +12,9 @@ if enable_analysis("pca", moira_pca):
     PCA_CHROMS = moira_pca.ANALYSIS.chromosomes(config)
     PCA_PROFILE = moira_pca.ANALYSIS.settings(config)["profile"]
     TARGETS += [PCA_DIR / "pca_coords.tsv", *PCA_FIGURES]
+    dashboard_entry("pca", "PCA", PCA_FIGURES,
+                    [PCA_DIR / f"pca_{t}.tsv" for t in ("coords", "variance", "loadings")],
+                    moira_pca.ANALYSIS.settings(config), ["scikit-allel2-version"])
 else:
     PCA_CHROMS, PCA_PROFILE = [], "pca"
 
@@ -81,6 +84,8 @@ if enable_analysis("localpca", moira_localpca):
     LPCA_FIGURES = figure_files(LPCA_DIR / "figures", [f"localpca_{w}_{c}" for c in LPCA_CHROMS
                                                         for w in moira_localpca_plots.FIGURES])
     TARGETS += [LPCA_DIR / "localpca_mds.tsv", LPCA_DIR / "localpca_outlier_regions.tsv", *LPCA_FIGURES]
+    dashboard_entry("localpca", "Local PCA (lostruct)", LPCA_FIGURES,
+                    [LPCA_DIR / "localpca_mds.tsv", LPCA_DIR / "localpca_outlier_regions.tsv"], _lpca)
 else:
     LPCA_CHROMS, LPCA_FIGURES = [], []
 
@@ -217,9 +222,17 @@ if enable_analysis("admixture", moira_admixture):
     ADM_FIGURES = figure_files(ADM_DIR / "figures", ["admixture_cv_error", "admixture_cv_delta",
                                                      *(f"admixture_q_K{k}" for k in ADM_KS)])
     TARGETS += [ADM_DIR / "admixture_cv.tsv", *ADM_FIGURES]
+    dashboard_entry("admixture", "ADMIXTURE", ADM_FIGURES,
+                    [ADM_DIR / "admixture_cv.tsv", *(ADM_DIR / f"admixture_Q_K{k}.tsv" for k in ADM_KS)],
+                    _adm, ["derived-seeds"])
     if "pong" in config["analyses"]:  # optional module; the config check requires admixture
-        TARGETS += [ADM_DIR / "admixture_pong_alignment.tsv",
-                    *figure_files(ADM_DIR / "figures", ["admixture_q_aligned"])]
+        _pong_figures = figure_files(ADM_DIR / "figures", ["admixture_q_aligned"])
+        TARGETS += [ADM_DIR / "admixture_pong_alignment.tsv", *_pong_figures]
+        dashboard_entry("pong", "ADMIXTURE runs aligned across K (pong)", _pong_figures,
+                        [ADM_DIR / "admixture_pong_alignment.tsv"],
+                        notes=["pong's interactive page is not saved by pong; to open it, run from "
+                               "structure/admixture/pong/inputs: pong -m filemap.txt -i ind2pop.txt "
+                               "-n pop_names.txt -o pong_page -f -g"])
 else:
     ADM_CHROMS, ADM_RUNS, ADM_KS, ADM_FIGURES = [], [], [], []
 

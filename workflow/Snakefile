@@ -37,8 +37,22 @@ except moira_config.ConfigError as exc:
 from snakemake.logging import logger  # noqa: E402
 from moira import stages as moira_stages  # noqa: E402
 
+RUN_WARNINGS = []  # warnings of this run, shown in the dashboard too
+
+
+def warn(msg):
+    logger.warning(msg)
+    RUN_WARNINGS.append(msg)
+
+
+# the dashboard embeds the PNG of every figure, whatever figures.formats asks for
+if config["dashboard"]:
+    _fmts = moira_figures.fig_cfg(config)["formats"]
+    if "png" not in _fmts:
+        config.setdefault("figures", {})["formats"] = [*_fmts, "png"]
+
 if config["input"]["vcf"].get("sites") == "variants" and not config["input"].get("external_mask"):
-    logger.warning("VCF holds variants only and input.external_mask is not set: callable length "
+    warn("VCF holds variants only and input.external_mask is not set: callable length "
                    "falls back to chromosome length (diversity statistics will be less trustworthy)")
 
 def cfg_json(*keys, analysis=None):
@@ -55,6 +69,18 @@ SCRATCH = Path(config["paths"]["scratch"]) / config["dataset"]["name"]
 
 
 TARGETS = []
+DASHBOARD = []  # the dashboard sections the enabled analyses declare
+
+
+def dashboard_entry(analysis, title, figures=(), tables=(), settings=None, divergences=(), notes=()):
+    """Declare an analysis' dashboard section next to its outputs: its figure files
+    (the PNG of each is embedded), its result tables, the parameters it used, the ids
+    of the divergences-register entries that concern it and free notes."""
+    DASHBOARD.append({
+        "analysis": analysis, "title": title,
+        "figures": [str(f) for f in figures if str(f).endswith(".png")],
+        "tables": [str(t) for t in tables], "settings": settings or {},
+        "divergences": list(divergences), "notes": list(notes)})
 
 
 def attempt_mem(mb):
@@ -72,7 +98,7 @@ def enable_analysis(name, analysis_module):
     except moira_config.ConfigError as exc:
         raise WorkflowError(str(exc))
     for msg in moira_groups.policy_messages(name, GROUPS, config["min_group_size"]):
-        logger.warning(msg)
+        warn(msg)
     return True
 
 include: "rules/prep.smk"
@@ -80,17 +106,18 @@ include: "rules/figures.smk"
 include: "rules/structure.smk"
 include: "rules/diversity.smk"
 include: "rules/validation.smk"
+include: "rules/dashboard.smk"
 
 
 from moira.analyses import IMPLEMENTED  # noqa: E402
 
 for _a in config["analyses"]:
     if _a not in IMPLEMENTED:
-        logger.warning(f"analysis '{_a}' is enabled but has no rule yet in this version of Moira; ignored")
+        warn(f"analysis '{_a}' is enabled but has no rule yet in this version of Moira; ignored")
 
 _disk = moira_stages.disk_warning(config)
 if _disk:
-    logger.warning(_disk)
+    warn(_disk)
 
 
 rule all:

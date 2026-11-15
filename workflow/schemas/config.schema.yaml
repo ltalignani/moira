@@ -187,3 +187,4 @@ properties:
       allow_run: {type: boolean, default: false}
       max_cores: {type: integer, minimum: 1}
   seed: {type: integer, minimum: 0}
+  dashboard: {type: boolean, default: true}

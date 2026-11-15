@@ -1,0 +1,150 @@
+"""The results dashboard observed through the workflow on the synthetic dataset:
+one self-contained HTML page per dataset."""
+import re
+from html.parser import HTMLParser
+from pathlib import Path
+
+import pytest
+import yaml
+
+ANALYSES = ["pca", "fst", "pi_theta_tajima"]
+FIGDIRS = {"pca": "structure/pca/figures", "fst": "diversity/fst/figures",
+           "pi_theta_tajima": "diversity/pi_theta_tajima/figures"}
+TABLES = {"pca": ["structure/pca/pca_coords.tsv", "structure/pca/pca_variance.tsv",
+                  "structure/pca/pca_loadings.tsv"],
+          "fst": ["diversity/fst/fst.tsv"],
+          "pi_theta_tajima": [f"diversity/pi_theta_tajima/{g}.windows.tsv" for g in ("popA", "popB", "popC")]}
+
+
+def make_cfg(tmp_path, synthetic, **extra):
+    cfg = yaml.safe_load(synthetic["config"].read_text())
+    cfg["paths"] = {"results": str(tmp_path / "r"), "scratch": str(tmp_path / "s")}
+    cfg["analyses"] = ANALYSES
+    cfg["filters"] = {"pca": {"ld": None}}  # the synthetic genome is too small for LD pruning
+    cfg["params"] = {"fst": {"block_variants": 50}}
+    cfg["figures"] = {"dpi": 72, "formats": ["pdf"]}  # no png asked: the dashboard still needs it
+    cfg.update(extra)
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    p = tmp_path / "cfg.yaml"
+    p.write_text(yaml.safe_dump(cfg))
+    return cfg, p
+
+
+def results(cfg) -> Path:
+    return Path(cfg["paths"]["results"]) / cfg["dataset"]["name"]
+
+
+class Sections(HTMLParser):
+    """Per analysis section (data-analysis attribute): its images and links."""
+
+    def __init__(self):
+        super().__init__()
+        self.current, self.depth = None, 0
+        self.sections: dict[str, dict] = {}
+        self.attrs_seen: list[tuple[str, str]] = []
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        self.attrs_seen += [(k, v or "") for k, v in attrs]
+        if tag == "section" and "data-analysis" in a:
+            self.current, self.depth = a["data-analysis"], 0
+            self.sections[self.current] = {"img": [], "href": [], "text": ""}
+        elif tag == "section" and self.current:
+            self.depth += 1
+        if self.current and tag == "img":
+            self.sections[self.current]["img"].append(a.get("src", ""))
+        if self.current and tag == "a":
+            self.sections[self.current]["href"].append(a.get("href", ""))
+
+    def handle_endtag(self, tag):
+        if tag == "section" and self.current:
+            if self.depth == 0:
+                self.current = None
+            else:
+                self.depth -= 1
+
+    def handle_data(self, data):
+        if self.current:
+            self.sections[self.current]["text"] += data
+
+
+@pytest.fixture(scope="module")
+def dash(run_snakemake, synthetic, tmp_path_factory):
+    cfg, p = make_cfg(tmp_path_factory.mktemp("dashboard"), synthetic)
+    res = run_snakemake(p)
+    assert res.returncode == 0, res.stdout + res.stderr
+    html = (results(cfg) / "dashboard.html").read_text()
+    parsed = Sections()
+    parsed.feed(html)
+    return cfg, p, html, parsed
+
+
+def test_one_section_per_enabled_analysis(dash):
+    _cfg, _p, _html, parsed = dash
+    assert set(parsed.sections) == set(ANALYSES)
+
+
+def test_every_figure_is_embedded(dash):
+    cfg, _p, _html, parsed = dash
+    for analysis, figdir in FIGDIRS.items():
+        pngs = sorted((results(cfg) / figdir).glob("*.png"))
+        assert pngs, analysis
+        imgs = parsed.sections[analysis]["img"]
+        assert len(imgs) == len(pngs), analysis
+        assert all(src.startswith("data:image/png;base64,") for src in imgs)
+
+
+def test_every_result_table_is_shown_or_linked(dash):
+    cfg, _p, _html, parsed = dash
+    for analysis, tables in TABLES.items():
+        section = parsed.sections[analysis]
+        for t in tables:
+            assert (results(cfg) / t).exists(), t
+            assert t in section["href"], (analysis, t)  # every table links to its file
+    # a large table shows its first rows and its size, not all of it
+    loadings = parsed.sections["pca"]["text"]
+    assert re.search(r"pca_loadings\.tsv\s*\(\d+ rows", loadings)
+
+
+def test_parameters_used_are_shown(dash):
+    _cfg, _p, _html, parsed = dash
+    assert "block_variants" in parsed.sections["fst"]["text"]
+
+
+def test_the_page_makes_no_network_request(dash):
+    _cfg, _p, html, parsed = dash
+    for key, value in parsed.attrs_seen:
+        if key in ("src", "href", "action", "srcset"):
+            assert not re.match(r"\s*(https?:)?//", value), (key, value)
+    assert "@import" not in html
+    assert not re.search(r"url\(\s*['\"]?(https?:)?//", html)
+    assert not re.search(r"<script[^>]+src=", html)
+    assert not re.search(r"<link[^>]+href=", html)
+
+
+def test_run_overview(dash):
+    cfg, _p, html, _parsed = dash
+    assert cfg["dataset"]["name"] in html
+    assert str(cfg["seed"]) in html
+    for g in ("popA", "popB", "popC"):
+        assert g in html
+    assert "Callable" in html
+
+
+def test_absent_optional_sources_are_left_out_and_present_ones_shown(dash, run_snakemake):
+    cfg, p, html, _parsed = dash
+    assert 'id="validation"' not in html
+    report = results(cfg) / "validation" / "report.tsv"
+    report.parent.mkdir(parents=True, exist_ok=True)
+    report.write_text("analysis\tclass\tstatus\tmax_difference\tdetail\npca\tA\tpassed\t0.001\tok\n")
+    res = run_snakemake(p, "--forcerun", "dashboard")
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert 'id="validation"' in (results(cfg) / "dashboard.html").read_text()
+
+
+def test_dashboard_can_be_switched_off(run_snakemake, synthetic, tmp_path):
+    _cfg, p = make_cfg(tmp_path, synthetic, dashboard=False)
+    res = run_snakemake(p, "--dry-run")
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert "structure_pca_run" in res.stdout
+    assert not re.search(r"^\s*dashboard\b", res.stdout, re.MULTILINE)

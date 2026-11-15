@@ -69,3 +69,5 @@ analyses: []        # e.g. [pca, localpca, fst, gone2]; optional module pong (wi
 #     chromosomes: []       # default: all autosomes
 #     region_set: null
 seed: 42
+# dashboard: true    # results/<dataset>/dashboard.html, one offline page with every figure and
+#                    # table (adds the PNG format to figures.formats); false turns it off

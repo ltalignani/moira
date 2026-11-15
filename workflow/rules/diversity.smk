@@ -13,12 +13,15 @@ if enable_analysis("pi_theta_tajima", moira_ptt):
     if not PTT_MASKED:
         _denominator = ("the length of region set '" + moira_ptt.ANALYSIS.settings(config)["region_set"] + "'"
                         if moira_ptt.ANALYSIS.settings(config).get("region_set") else "chromosome length")
-        logger.warning("pi_theta_tajima: no callable mask (params.pi_theta_tajima.use_mask is false); "
+        warn("pi_theta_tajima: no callable mask (params.pi_theta_tajima.use_mask is false); "
                        f"windows are plain genomic windows and {_denominator} is the denominator")
     PTT_CHROMS = moira_ptt.ANALYSIS.chromosomes(config)
     PTT_GROUPS = list(GROUPS)
     PTT_FIGURES = figure_files(PTT_DIR / "figures", [f"pi_theta_tajima_{s}" for s in moira_ptt.STATS])
     TARGETS += [*(PTT_DIR / f"{g}.windows.tsv" for g in PTT_GROUPS), *PTT_FIGURES]
+    dashboard_entry("pi_theta_tajima", "Nucleotide diversity, Watterson's theta and Tajima's D", PTT_FIGURES,
+                    [PTT_DIR / f"{g}.windows.tsv" for g in PTT_GROUPS],
+                    moira_ptt.ANALYSIS.settings(config), ["scikit-allel2-version"])
 else:
     PTT_CHROMS, PTT_GROUPS, PTT_FIGURES = [], [], []
 
@@ -110,12 +113,15 @@ if enable_analysis("fst", moira_fst):
     FST_PAIRS = moira_fst.computed_contrasts(CONTRASTS, FST_GROUPS)
     FST_CHROMS = moira_fst.ANALYSIS.chromosomes(config)
     if not FST_PAIRS:
-        logger.warning("fst: fewer than 2 groups reach the minimum group size; no Fst computed")
+        warn("fst: fewer than 2 groups reach the minimum group size; no Fst computed")
 else:
     FST_GROUPS, FST_PAIRS, FST_CHROMS = [], [], []
 FST_FIGURES = figure_files(FST_DIR / "figures", ["fst_heatmap"]) if FST_PAIRS else []
 if FST_PAIRS:
     TARGETS += [FST_DIR / "fst.tsv", *FST_FIGURES]
+if "fst" in config["analyses"]:
+    dashboard_entry("fst", "Fst (Hudson, block-jackknife standard error)", FST_FIGURES,
+                    [FST_DIR / "fst.tsv"] if FST_PAIRS else [], _fst, ["scikit-allel2-version"])
 
 
 rule diversity_fst_compute:
@@ -209,12 +215,15 @@ if enable_analysis("doubletons", moira_dbl):
     _policy = moira_groups.group_policy("doubletons", GROUPS, config["min_group_size"])
     DBL_GROUPS = [g for g in GROUPS if _policy[g] != "skip"]
     if len(DBL_GROUPS) < 2:
-        logger.warning("doubletons: fewer than 2 groups reach the minimum group size; no doubleton sharing")
+        warn("doubletons: fewer than 2 groups reach the minimum group size; no doubleton sharing")
         DBL_GROUPS = []
     else:
         DBL_CHROMS = moira_dbl.ANALYSIS.chromosomes(config)
         DBL_FIGURES = figure_files(DBL_DIR / "figures", ["doubletons_heatmap"])
         TARGETS += [DBL_DIR / "doubletons.tsv", *DBL_FIGURES]
+    dashboard_entry("doubletons", "Doubleton sharing", DBL_FIGURES,
+                    [DBL_DIR / "doubletons.tsv"] if DBL_GROUPS else [], _dbl,
+                    ["doubleton-coverage", "doubleton-bootstrap-se", "derived-seeds"])
 
 
 rule diversity_doubletons_subsample:
@@ -332,12 +341,15 @@ def roh_mem_mb(wildcards, attempt):
 
 if enable_analysis("roh", moira_roh):
     if not ROH_MASKED:
-        logger.warning("roh: no callable mask (params.roh.use_mask is false); every base counts as "
+        warn("roh: no callable mask (params.roh.use_mask is false); every base counts as "
                        "callable and chromosome length is the FROH denominator")
     ROH_SAMPLES = sorted(GROUP_OF)
     ROH_CHROMS = moira_roh.ANALYSIS.chromosomes(config)
     ROH_FIGURES = figure_files(ROH_DIR / "figures", ["roh_froh"])
     TARGETS += [ROH_DIR / "froh.tsv", ROH_DIR / "roh_segments.tsv", *ROH_FIGURES]
+    dashboard_entry("roh", "Runs of homozygosity and FROH", ROH_FIGURES,
+                    [ROH_DIR / "froh.tsv", ROH_DIR / "roh_segments.tsv"], moira_roh.ANALYSIS.settings(config),
+                    ["weighted-froh", "roh-missing-genotypes", "scikit-allel2-version"])
 
 
 def roh_inputs(wildcards):
@@ -440,12 +452,14 @@ if enable_analysis("ld_decay", moira_ld):
     LD_GROUPS = [g for g in GROUPS if _policy[g] != "skip"]
     LD_CHROMS = moira_ld.ANALYSIS.chromosomes(config)
     if not LD_MASKED:
-        logger.warning("ld_decay: no callable mask (params.ld_decay.use_mask is false)")
+        warn("ld_decay: no callable mask (params.ld_decay.use_mask is false)")
     if LD_GROUPS:
         LD_FIGURES = figure_files(LD_DIR / "figures", [f"ld_decay_{g}" for g in LD_GROUPS])
         TARGETS += [LD_DIR / "ld_decay.tsv", *LD_FIGURES]
     else:
-        logger.warning("ld_decay: no group reaches the minimum group size; no LD decay")
+        warn("ld_decay: no group reaches the minimum group size; no LD decay")
+    dashboard_entry("ld_decay", "LD decay", LD_FIGURES, [LD_DIR / "ld_decay.tsv"] if LD_GROUPS else [], _ld,
+                    ["ld-permutation", "ld-missing-genotypes", "derived-seeds"])
 
 
 def ld_mask(wildcards):

@@ -136,6 +136,7 @@ def validate(cfg: dict, check_binaries: bool = True) -> dict:
         raise ConfigError("Invalid Moira configuration:\n  - " + "\n  - ".join(errs))
     cfg = copy.deepcopy(cfg)
     cfg.setdefault("min_group_size", 8)
+    cfg.setdefault("dashboard", True)
     cfg["input"]["vcf"].setdefault("sites", "all")
     cfg["input"]["vcf"].setdefault("phased", False)
     return cfg

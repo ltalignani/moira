@@ -18,6 +18,14 @@ Use `config/dataset.example.yaml` and `config/local.example.yaml` as starting
 points; `config/local.yaml` is untracked and holds machine-specific values.
 API keys never go in a config (environment variables only).
 
+Each run also writes `results/<dataset>/dashboard.html`: one self-contained page
+(viewable offline, no network request) with the run overview, the input check,
+the callable-mask summary, then every enabled analysis with its figures, result
+tables (large ones previewed and linked), parameters used and the entries of
+the divergences register that concern it. It may hold sample identifiers: keep
+it local. `dashboard: false` turns it off. An analysis appears in it by
+declaring its section with `dashboard_entry(...)` next to its targets.
+
 ## Synthetic dataset and tests
 
 A small seeded synthetic dataset (3 groups x 10 diploids, 3 chromosomes,
