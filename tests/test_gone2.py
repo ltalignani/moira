@@ -56,7 +56,7 @@ def test_each_run_keeps_its_three_gone2_files_and_its_derived_seed(gone2):
 
 def test_replicate_matrix_and_summary_per_group(gone2):
     for g in GROUPS:
-        reps = read_tsv(gone2_dir(gone2) / f"{g}.replicates.tsv")
+        reps = read_tsv(gone2_dir(gone2) / f"{g}.runs.tsv")
         summary = read_tsv(gone2_dir(gone2) / f"{g}.summary.tsv")
         assert [int(r["generation"]) for r in reps] == list(range(1, 151))  # true generation labels
         assert list(reps[0]) == ["generation", *(f"r{i}" for i in range(1, RUNS + 1))]
@@ -106,7 +106,7 @@ def test_same_seed_gives_identical_results(gone2, run_snakemake, synthetic, tmp_
     again, config_path = make_cfg(tmp_path, synthetic)
     assert run_snakemake(config_path).returncode == 0
     for g in GROUPS:
-        for name in (f"{g}.replicates.tsv", f"{g}.summary.tsv"):
+        for name in (f"{g}.runs.tsv", f"{g}.summary.tsv"):
             assert (gone2_dir(again) / name).read_bytes() == (gone2_dir(gone2) / name).read_bytes(), name
 
 
@@ -148,7 +148,7 @@ def test_gather_requires_a_minimum_fraction_of_successful_runs(run_snakemake, sy
     cfg, config_path = make_cfg(tmp_path / "lenient", synthetic, params={"retries": 0, "min_success_fraction": 0.5})
     res = run_snakemake(config_path)
     assert res.returncode == 0, res.stdout + res.stderr
-    reps = read_tsv(gone2_dir(cfg) / "popA.replicates.tsv")
+    reps = read_tsv(gone2_dir(cfg) / "popA.runs.tsv")
     assert list(reps[0]) == ["generation", "r1", "r3"]
 
 

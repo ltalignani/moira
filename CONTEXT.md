@@ -89,7 +89,7 @@ GONE2's default uncertainty: replicates built by drawing contiguous genomic bloc
 _Avoid_: resampling, jackknife
 
 **Independent runs**:
-Repeated GONE2 runs on the same data, each with its own seed; in runs mode they give the estimate and its interval, in block bootstrap mode the estimate only.
+Repeated GONE2 runs on the same data, each with its own seed; in runs mode they give the estimate and its interval, in block bootstrap mode the Ne estimate only (the interval comes from the bootstrap replicates). The robustness statistic is always computed on them, never on bootstrap replicates.
 _Avoid_: replicates (those are bootstrap replicates)
 
 **Robustness statistic (G)**:

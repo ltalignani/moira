@@ -16,7 +16,9 @@ keeps GONE2's _GONE2_Ne, _GONE2_d2 and _GONE2_STATS).
   distinct chromosomes and run once with its own seed, give the interval
   (percentiles 2.5 and 97.5). The draw of a replicate has its own seed derived from
   the group and replicate number, so no group depends on another. With fewer than
-  20 blocks Moira falls back to the runs mode.
+  20 blocks tiled on the reference Moira uses the runs mode; a group left with fewer
+  than 20 blocks holding SNPs over 20 cM gets the runs-mode summary (mean and
+  t-interval) of its point runs instead, with a warning.
 
 Generations are GONE2's own labels, with years when species.generation_time is
 set. Then the robustness statistic G per generation (see `run_g`) on the
@@ -52,6 +54,8 @@ MAX_C = 0.05  # GONE2's upper bound of recombination rates between SNPs (-u)
 MAX_DISTANCE_CM = -100 * math.log(1 - 2 * MAX_C) / 2
 DEFAULT_BLOCK_CM = max(2 * MAX_DISTANCE_CM, MIN_CHROMOSOME_CM + 1)
 MIN_BLOCKS = 20  # fewer blocks: the bootstrap falls back to independent runs
+SKIPPED = "skipped"  # status of a bootstrap replicate whose group has too few blocks
+INTERVALS = {"runs": "t-interval", "bootstrap": "bootstrap percentiles"}  # summary `interval` column
 
 ANALYSIS = params.Analysis("gone2", DEFAULTS)
 
@@ -284,10 +288,11 @@ def draw(n: int, seed: int) -> list[int]:
     return np.random.default_rng(seed).integers(0, n, size=n).tolist()
 
 
-def write_replicate(vcf: Path, kept: list[dict], drawn: list[int], out: Path) -> None:
+def write_replicate(vcf: Path, kept: list[dict], drawn: list[int], out: Path) -> int:
     """The replicate VCF: the drawn blocks (indices into `kept`, rows of the block
     index) in draw order, block k renamed chromosome k with positions from 1 at the
-    block start; the source's contig lines are left out."""
+    block start; the source's contig lines are left out. Returns its SNP count."""
+    n_loci = 0
     with open(vcf, "rb") as src, open(out, "wb") as dst:
         for line in src:
             if not line.startswith(b"##contig"):
@@ -301,6 +306,8 @@ def write_replicate(vcf: Path, kept: list[dict], drawn: list[int], out: Path) ->
             for line in src.read(int(b["nbytes"])).splitlines(True):
                 _chrom, pos, rest = line.split(b"\t", 2)
                 dst.write(b"\t".join((name, str(int(pos) - start + 1).encode(), rest)))
+                n_loci += 1
+    return n_loci
 
 
 # ---- one run ----------------------------------------------------------------------------------
@@ -328,16 +335,21 @@ def bootstrap(cfg: dict, binary: Path, vcf: Path, index: Path, group: str, repli
     derived from the group and replicate number), renumbered as distinct
     chromosomes, and one seeded GONE2 run on them."""
     kept = [r for r in read_tsv(index) if r["kept"] == "True"]
-    if len(kept) < MIN_BLOCKS:
-        raise SystemExit(f"gone2: {group}: only {len(kept)} blocks hold SNPs over at least {MIN_CHROMOSOME_CM:g} cM, "
-                         f"fewer than {MIN_BLOCKS} for the block bootstrap; see {index} (params.gone2.uncertainty: "
-                         "runs uses independent runs)")
+    outdir.mkdir(parents=True, exist_ok=True)
+    if len(kept) < MIN_BLOCKS:  # the same for every replicate of the group: no GONE2 run, no retry
+        status = {"group": group, "replicate": replicate, "status": SKIPPED,
+                  "reason": f"{len(kept)} blocks hold SNPs over at least {MIN_CHROMOSOME_CM:g} cM, fewer than "
+                            f"{MIN_BLOCKS}"}
+        (outdir / "status.json").write_text(json.dumps(status, indent=1) + "\n")
+        return 0
     seed = global_seed(cfg)
     block_seed = derive_seed(seed, "gone2-blocks", group, replicate)
     drawn = draw(len(kept), block_seed)
-    outdir.mkdir(parents=True, exist_ok=True)
     data = outdir / "replicate.vcf"
-    write_replicate(vcf, kept, drawn, data)
+    n_loci = write_replicate(vcf, kept, drawn, data)
+    if n_loci > MAX_LOCI:
+        print(f"WARNING: gone2: {group}: bootstrap replicate {replicate} holds {n_loci} SNPs, more than the "
+              f"{MAX_LOCI} loci GONE2's default build reads (rebuild it with a larger MAXLOCI)", file=sys.stderr)
     status = {"group": group, "replicate": replicate, "seed": derive_seed(seed, "gone2-bootstrap", group, replicate),
               "block_seed": block_seed, "blocks": [int(kept[i]["block"]) for i in drawn]}
     try:
@@ -384,32 +396,52 @@ def _matrix(path: Path, ne: dict[str, dict[int, float]]) -> list[int]:
     return generations
 
 
-def gather(cfg: dict, group: str, rundir: Path, mode: str, out_replicates: Path, out_summary: Path,
+def group_mode(cfg: dict, rundir: Path, group: str, mode: str) -> str:
+    """The group's effective mode: "runs" when its bootstrap replicates were skipped
+    (too few blocks holding SNPs over 20 cM), so its point runs give mean and t-interval."""
+    if mode == "bootstrap":
+        first = replicate_dir(rundir, group, replicate_numbers(cfg)[0]) / "status.json"
+        if json.loads(first.read_text())["status"] == SKIPPED:
+            return "runs"
+    return mode
+
+
+def estimate(mode: str, values: list[float], spread: list[float]) -> tuple[float, float, float]:
+    """(estimate, low, high): runs mode, the mean and 95% t-interval of `values`;
+    bootstrap mode, the median of `values` and percentiles 2.5 and 97.5 of `spread`."""
+    if mode == "bootstrap":
+        return (statistics.median(values), *percentile_interval(spread))
+    return t_interval(values)
+
+
+def gather(cfg: dict, group: str, rundir: Path, mode: str, out_runs: Path, out_summary: Path,
            out_bootstrap: Path | None = None) -> None:
     """Matrix of the independent runs (and of the bootstrap replicates) and the
     summary: per generation the mean and 95% t-interval of the runs (runs mode), or
     the median of the full-data runs with the bootstrap percentiles 2.5 and 97.5."""
     runs = {f"r{i}": run_dir(rundir, group, i) for i in run_numbers(cfg, mode)}
     ne = {k: read_ne(output_file(cfg, runs[k], "Ne")) for k in _successful(cfg, group, runs, "runs", rundir)}
-    generations = _matrix(out_replicates, ne)
+    generations = _matrix(out_runs, ne)
+    used = group_mode(cfg, rundir, group, mode)
     boot: dict[str, dict[int, float]] = {}
-    if mode == "bootstrap":
+    if used == "bootstrap":
         reps = {f"b{i}": replicate_dir(rundir, group, i) for i in replicate_numbers(cfg)}
         boot = {k: read_ne(output_file(cfg, reps[k], "Ne"))
                 for k in _successful(cfg, group, reps, "bootstrap replicates", rundir)}
+    elif mode == "bootstrap":
+        print(f"WARNING: gone2: {group}: fewer than {MIN_BLOCKS} blocks hold SNPs over at least "
+              f"{MIN_CHROMOSOME_CM:g} cM, no block bootstrap: mean and t-interval of the {len(ne)} independent "
+              "runs instead", file=sys.stderr)
+    if out_bootstrap is not None:
         _matrix(out_bootstrap, boot)
     gen_time = cfg["species"].get("generation_time")
     rows = []
     for g in generations:
         values = [v[g] for v in ne.values() if g in v]
-        if mode == "bootstrap":
-            est = statistics.median(values)
-            low, high = percentile_interval([v[g] for v in boot.values() if g in v])
-        else:
-            est, low, high = t_interval(values)
+        est, low, high = estimate(used, values, [v[g] for v in boot.values() if g in v])
         rows.append({"generation": g, "years": g * gen_time if gen_time else None, "n_runs": len(values),
-                     "ne": est, "ne_low": low, "ne_high": high})
-    write_tsv(out_summary, ["generation", "years", "n_runs", "ne", "ne_low", "ne_high"], rows)
+                     "ne": est, "ne_low": low, "ne_high": high, "interval": INTERVALS[used]})
+    write_tsv(out_summary, ["generation", "years", "n_runs", "ne", "ne_low", "ne_high", "interval"], rows)
 
 
 # ---- robustness statistic -----------------------------------------------------------------------
@@ -456,6 +488,7 @@ def robustness(cfg: dict, groups: list[str], rundir: Path, mode: str, out: Path)
     gen_time = cfg["species"].get("generation_time")
     rows = []
     for group in groups:
+        used = group_mode(cfg, rundir, group, mode)
         per_gen: dict[int, list[dict]] = {}
         for i in run_numbers(cfg, mode):
             outdir = run_dir(rundir, group, i)
@@ -465,10 +498,7 @@ def robustness(cfg: dict, groups: list[str], rundir: Path, mode: str, out: Path)
                 per_gen.setdefault(r["generation"], []).append(r)
         for g, rs in sorted(per_gen.items()):
             values = [r["g"] for r in rs]
-            if mode == "bootstrap":
-                est, (low, high) = statistics.median(values), percentile_interval(values)
-            else:
-                est, low, high = t_interval(values)
+            est, low, high = estimate(used, values, values)
             rows.append({"group": group, "generation": g, "years": g * gen_time if gen_time else None,
                          "n_runs": len(rs), **{k: sum(r[k] for r in rs) / len(rs) for k in ("n", "theta", "ne")},
                          "g": est, "g_low": low, "g_high": high, "reliability": reliability(est, s["g_thresholds"])})
@@ -504,7 +534,7 @@ def main(argv=None) -> int:
     g = sub.add_parser("gather")
     g.add_argument("--group", required=True)
     g.add_argument("--rundir", required=True, type=Path)
-    g.add_argument("--replicates", required=True, type=Path)
+    g.add_argument("--runs", required=True, type=Path)
     g.add_argument("--summary", required=True, type=Path)
     g.add_argument("--bootstrap", type=Path)
     rb = sub.add_parser("robustness")
@@ -519,7 +549,7 @@ def main(argv=None) -> int:
         x.add_argument("--groups", nargs="+", required=True)
         x.add_argument("--colors", required=True, type=Path)
         x.add_argument("--figdir", required=True, type=Path)
-    for x in (g, rb, rp, f):
+    for x in (g, rb):
         x.add_argument("--mode", required=True, choices=UNCERTAINTY)
     for x in (p, bl, r, b, g, rb, rp, f):
         x.add_argument("--config-json", required=True)
@@ -536,13 +566,13 @@ def main(argv=None) -> int:
         return bootstrap(cfg, a.binary, a.vcf, a.blocks, a.group, a.replicate, a.threads, a.outdir,
                          a.attempt >= a.max_attempts)
     elif a.cmd == "gather":
-        gather(cfg, a.group, a.rundir, a.mode, a.replicates, a.summary, a.bootstrap)
+        gather(cfg, a.group, a.rundir, a.mode, a.runs, a.summary, a.bootstrap)
     elif a.cmd == "robustness":
         robustness(cfg, a.groups, a.rundir, a.mode, a.out)
     elif a.cmd == "plot-robustness":
         from .plots.gone2 import plot_robustness
-        plot_robustness(cfg, a.mode, a.table, dict(zip(a.groups, a.summaries)), a.colors, a.figdir)
+        plot_robustness(cfg, a.table, dict(zip(a.groups, a.summaries)), a.colors, a.figdir)
     else:
         from .plots.gone2 import plot
-        plot(cfg, a.mode, dict(zip(a.groups, a.summaries)), a.colors, a.figdir)
+        plot(cfg, dict(zip(a.groups, a.summaries)), a.colors, a.figdir)
     return 0

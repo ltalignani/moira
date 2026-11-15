@@ -56,7 +56,7 @@ def test_same_seed_gives_identical_results(real, run_snakemake, dataset, tmp_pat
     """GONE2 is deterministic for a given seed and thread count."""
     again = run_workflow(run_snakemake, dataset, tmp_path)
     for g in GROUPS:
-        assert (again / f"{g}.replicates.tsv").read_bytes() == (real / f"{g}.replicates.tsv").read_bytes(), g
+        assert (again / f"{g}.runs.tsv").read_bytes() == (real / f"{g}.runs.tsv").read_bytes(), g
 
 
 def test_robustness_statistic_from_real_gone2_files(real):

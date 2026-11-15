@@ -119,10 +119,11 @@ def test_bootstrap_is_the_default_with_seeded_replicates_and_point_runs(boot):
 
 def test_summary_is_the_point_run_median_with_bootstrap_percentiles(boot):
     for g in GROUPS:
-        point = read_tsv(gone2_dir(boot) / f"{g}.replicates.tsv")
+        point = read_tsv(gone2_dir(boot) / f"{g}.runs.tsv")
         reps = read_tsv(gone2_dir(boot) / f"{g}.bootstrap.tsv")
         summary = read_tsv(gone2_dir(boot) / f"{g}.summary.tsv")
-        assert list(summary[0]) == ["generation", "years", "n_runs", "ne", "ne_low", "ne_high"]
+        assert list(summary[0]) == ["generation", "years", "n_runs", "ne", "ne_low", "ne_high", "interval"]
+        assert {s["interval"] for s in summary} == {"bootstrap percentiles"}
         assert list(reps[0]) == ["generation", *(f"b{i}" for i in range(1, REPLICATES + 1))]
         for p, b, s in zip(point, reps, summary):
             assert s["generation"] == p["generation"] == b["generation"]
@@ -186,6 +187,25 @@ def test_fewer_than_20_blocks_falls_back_to_independent_runs(run_snakemake, synt
     runs = gone2_dir(cfg) / "runs" / "popA"
     assert sorted(p.name for p in runs.iterdir()) == ["r1", "r2"]
     assert not (gone2_dir(cfg) / "popA.bootstrap.tsv").exists()
+
+
+def test_group_with_too_few_blocks_holding_snps_gets_its_point_runs_summary(run_snakemake, synthetic, tmp_path):
+    """33 blocks of the default 21 cM are tiled, but the sparse synthetic SNPs span less
+    than 20 cM in many of them: groups left with fewer than 20 skip the bootstrap."""
+    cfg, config_path = bootstrap_cfg(tmp_path, synthetic, {"block_size": None})
+    res = run_snakemake(config_path)
+    assert res.returncode == 0, res.stdout + res.stderr
+    short = [g for g in GROUPS
+             if sum(b["kept"] == "True" for b in read_tsv(gone2_dir(cfg) / f"{g}.blocks.tsv")) < 20]
+    assert short  # the case under test happens on this dataset
+    for g in short:
+        status = json.loads((replicate_dir(gone2_dir(cfg) / "runs", g, 1) / "status.json").read_text())
+        assert status["status"] == "skipped"
+        assert not (replicate_dir(gone2_dir(cfg) / "runs", g, 1) / "run_GONE2_Ne").exists()
+        summary = read_tsv(gone2_dir(cfg) / f"{g}.summary.tsv")
+        assert {s["interval"] for s in summary} == {"t-interval"}
+        assert all(int(s["n_runs"]) == POINT_RUNS for s in summary)
+        assert g in res.stdout + res.stderr and "no block bootstrap" in res.stdout + res.stderr
 
 
 def test_blocks_under_20_cm_are_refused(run_snakemake, synthetic, tmp_path):

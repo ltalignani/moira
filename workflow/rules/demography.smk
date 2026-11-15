@@ -16,19 +16,20 @@ GONE2_GROUPS, GONE2_CHROMS, GONE2_FIGURES, GONE2_G_FIGURES = [], [], [], []
 # the effective uncertainty mode: the block bootstrap falls back to independent runs
 # below moira.gone2.MIN_BLOCKS blocks (tiled from the reference lengths, so known here)
 GONE2_MODE = _gone2["uncertainty"]
+GONE2_BOOTSTRAP = False
 
 if enable_analysis("gone2", moira_gone2):
     _policy = moira_groups.group_policy("gone2", GROUPS, config["min_group_size"])
     GONE2_GROUPS = [g for g in GROUPS if _policy[g] != "skip"]
     GONE2_CHROMS = moira_gone2.ANALYSIS.chromosomes(config)
     from moira.inputcheck import chromosome_lengths
-    GONE2_MODE, _blocks, _fallback = moira_gone2.plan(config, chromosome_lengths(config))
+    GONE2_MODE, _, _fallback = moira_gone2.plan(config, chromosome_lengths(config))
+    GONE2_BOOTSTRAP = GONE2_MODE == "bootstrap"
     if _fallback:
         warn(_fallback)
     if GONE2_MASKING != "masked":
         warn("gone2: no callable mask (params.gone2.use_mask is false)")
-    GONE2_TABLES = ["summary", "replicates", *(["bootstrap", "blocks"] if GONE2_MODE == "bootstrap" else []),
-                    "chromosomes"]
+    GONE2_TABLES = ["summary", "runs", *(["bootstrap", "blocks"] if GONE2_BOOTSTRAP else []), "chromosomes"]
     if GONE2_GROUPS:
         GONE2_FIGURES = figure_files(GONE2_DIR / "figures", [*(f"gone2_{g}" for g in GONE2_GROUPS), "gone2_overlay"])
         GONE2_G_FIGURES = figure_files(GONE2_DIR / "figures", [f"gone2_robustness_{g}" for g in GONE2_GROUPS])
@@ -42,7 +43,7 @@ if enable_analysis("gone2", moira_gone2):
                      *([GONE2_ROBUSTNESS] if GONE2_GROUPS else [])],
                     {**_gone2, "uncertainty": GONE2_MODE},
                     ["gone2-vs-gone1", "generation-labels", "derived-seeds", "gone2-g-generation-mapping",
-                     *(["gone2-block-size"] if GONE2_MODE == "bootstrap" else [])])
+                     *(["gone2-block-size"] if GONE2_BOOTSTRAP else [])])
 
 
 rule demography_gone2_prepare:
@@ -160,16 +161,17 @@ def gone2_run_statuses(group):
             for i in moira_gone2.run_numbers(config, GONE2_MODE)]
 
 
-GONE2_BOOTSTRAP_OUT = [GONE2_DIR / "{group}.bootstrap.tsv"] if GONE2_MODE == "bootstrap" else []
+GONE2_BOOTSTRAP_OUT = [GONE2_DIR / "{group}.bootstrap.tsv"] if GONE2_BOOTSTRAP else []
 
 
 rule demography_gone2_gather:
     input:
         runs=lambda wc: gone2_run_statuses(wc.group),
         replicates=lambda wc: [moira_gone2.replicate_dir(GONE2_DIR / "runs", wc.group, i) / "status.json"
-                               for i in moira_gone2.replicate_numbers(config)] if GONE2_MODE == "bootstrap" else [],
+                               for i in moira_gone2.replicate_numbers(config)] if GONE2_BOOTSTRAP else [],
+    # positional: Snakemake has no conditional named output (the bootstrap matrix exists in bootstrap mode only)
     output:
-        GONE2_DIR / "{group}.replicates.tsv",
+        GONE2_DIR / "{group}.runs.tsv",
         GONE2_DIR / "{group}.summary.tsv",
         GONE2_BOOTSTRAP_OUT,
     params:
@@ -177,7 +179,7 @@ rule demography_gone2_gather:
         script=GONE2_SCRIPT,
         rundir=GONE2_DIR / "runs",
         mode=GONE2_MODE,
-        bootstrap=lambda wc, output: f"--bootstrap {shlex.quote(str(output[2]))}" if GONE2_MODE == "bootstrap" else "",
+        bootstrap=lambda wc, output: f"--bootstrap {shlex.quote(str(output[2]))}" if GONE2_BOOTSTRAP else "",
     log:
         RESULTS / "logs" / "demography_gone2_gather" / "{group}.log",
     conda:
@@ -189,7 +191,7 @@ rule demography_gone2_gather:
         RESULTS / "benchmarks" / "demography_gone2_gather" / "{group}.tsv"
     shell:
         "python {params.script:q} gather --config-json {params.cfg:q} --group {wildcards.group} --mode {params.mode} "
-        "--rundir {params.rundir:q} --replicates {output[0]:q} --summary {output[1]:q} {params.bootstrap} "
+        "--rundir {params.rundir:q} --runs {output[0]:q} --summary {output[1]:q} {params.bootstrap} "
         "2>&1 | tee {log:q}"
 
 
@@ -204,7 +206,6 @@ rule demography_gone2_figures:
         script=GONE2_SCRIPT,
         groups=GONE2_GROUPS,
         figdir=GONE2_DIR / "figures",
-        mode=GONE2_MODE,
     log:
         RESULTS / "logs" / "demography_gone2_figures.log",
     conda:
@@ -215,7 +216,7 @@ rule demography_gone2_figures:
     benchmark:
         RESULTS / "benchmarks" / "demography_gone2_figures.tsv"
     shell:
-        "python {params.script:q} plot --config-json {params.cfg:q} --mode {params.mode} --summaries {input.summaries:q} "
+        "python {params.script:q} plot --config-json {params.cfg:q} --summaries {input.summaries:q} "
         "--groups {params.groups} --colors {input.colors:q} --figdir {params.figdir:q} 2> {log:q}"
 
 
@@ -261,7 +262,6 @@ rule demography_gone2_robustness_figures:
         script=GONE2_SCRIPT,
         groups=GONE2_GROUPS,
         figdir=GONE2_DIR / "figures",
-        mode=GONE2_MODE,
     log:
         RESULTS / "logs" / "demography_gone2_robustness_figures.log",
     conda:
@@ -272,6 +272,6 @@ rule demography_gone2_robustness_figures:
     benchmark:
         RESULTS / "benchmarks" / "demography_gone2_robustness_figures.tsv"
     shell:
-        "python {params.script:q} plot-robustness --config-json {params.cfg:q} --mode {params.mode} --table {input.table:q} "
+        "python {params.script:q} plot-robustness --config-json {params.cfg:q} --table {input.table:q} "
         "--summaries {input.summaries:q} --groups {params.groups} --colors {input.colors:q} "
         "--figdir {params.figdir:q} 2> {log:q}"
