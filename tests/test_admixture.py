@@ -1,46 +1,24 @@
 """ADMIXTURE observed through the workflow on the synthetic dataset, with a
 stand-in binary (tests/bin/fake_admixture) that has ADMIXTURE's command line
 and output files."""
-import csv
-from pathlib import Path
-
 import pytest
-import yaml
 
+from admixture_support import adm_dir, make_cfg, n_runs, table
 from moira.seeds import derive_seed
 
-FAKE = Path(__file__).resolve().parent / "bin" / "fake_admixture"
 PARAMS = {"subsets": 3, "subset_size": 200, "replicates": 2, "k_min": 1, "k_max": 3}
-N_RUNS = 3 * 2 * 3
+N_RUNS = n_runs(PARAMS)
 
 
-def make_cfg(tmp_path, synthetic, seed=11, **params):
-    cfg = yaml.safe_load(synthetic["config"].read_text())
-    cfg["paths"] = {"results": str(tmp_path / "r"), "scratch": str(tmp_path / "s")}
-    cfg["analyses"] = ["admixture"]
-    cfg["tools"] = {"admixture": str(FAKE)}
-    cfg["filters"] = {"admixture": {"ld": None}}  # the synthetic genome is too small for LD pruning
-    cfg["params"] = {"admixture": {**PARAMS, **params}}
-    cfg["figures"] = {"dpi": 72, "formats": ["png"]}
-    cfg["seed"] = seed
-    tmp_path.mkdir(parents=True, exist_ok=True)
-    p = tmp_path / "cfg.yaml"
-    p.write_text(yaml.safe_dump(cfg))
-    return cfg, p
-
-
-def adm_dir(cfg):
-    return Path(cfg["paths"]["results"]) / cfg["dataset"]["name"] / "structure" / "admixture"
-
-
-def table(path):
-    return list(csv.DictReader(open(path), delimiter="\t"))
+def fake_cfg(tmp_path, synthetic, seed=11, **params):
+    """Config running the stand-in binary with PARAMS, overridden by `params`."""
+    return make_cfg(tmp_path, synthetic, {**PARAMS, **params}, seed=seed)
 
 
 @pytest.fixture(scope="module")
 def adm(run_snakemake, synthetic, tmp_path_factory):
     tmp = tmp_path_factory.mktemp("admixture")
-    cfg, p = make_cfg(tmp, synthetic)
+    cfg, p = fake_cfg(tmp, synthetic)
     res = run_snakemake(p)
     assert res.returncode == 0, res.stdout + res.stderr
     return cfg, p
@@ -92,11 +70,11 @@ def test_figures(adm):
 
 def test_same_seed_gives_identical_results_and_another_seed_does_not(adm, run_snakemake, synthetic, tmp_path):
     cfg, _p = adm
-    again, p = make_cfg(tmp_path / "same", synthetic)
+    again, p = fake_cfg(tmp_path / "same", synthetic)
     assert run_snakemake(p).returncode == 0
     for name in ("admixture_cv.tsv", "admixture_Q_K2.tsv"):
         assert (adm_dir(again) / name).read_bytes() == (adm_dir(cfg) / name).read_bytes(), name
-    other, p = make_cfg(tmp_path / "other", synthetic, seed=12)
+    other, p = fake_cfg(tmp_path / "other", synthetic, seed=12)
     assert run_snakemake(p).returncode == 0
     assert (adm_dir(other) / "admixture_Q_K2.tsv").read_bytes() != (adm_dir(cfg) / "admixture_Q_K2.tsv").read_bytes()
 
@@ -115,11 +93,11 @@ def test_an_interrupted_run_is_resumed_alone(adm, run_snakemake):
 
 def test_gather_requires_a_minimum_fraction_of_successful_runs(run_snakemake, synthetic, tmp_path, monkeypatch):
     monkeypatch.setenv("FAKE_ADMIXTURE_FAIL_K", "2")  # 6 of 18 runs fail
-    cfg, p = make_cfg(tmp_path / "strict", synthetic)
+    cfg, p = fake_cfg(tmp_path / "strict", synthetic)
     res = run_snakemake(p)
     assert res.returncode != 0
     assert "12 of 18" in res.stdout + res.stderr
-    cfg, p = make_cfg(tmp_path / "lenient", synthetic, min_success_fraction=0.5)
+    cfg, p = fake_cfg(tmp_path / "lenient", synthetic, min_success_fraction=0.5)
     res = run_snakemake(p)
     assert res.returncode == 0, res.stdout + res.stderr
     rows = table(adm_dir(cfg) / "admixture_cv.tsv")
@@ -128,7 +106,7 @@ def test_gather_requires_a_minimum_fraction_of_successful_runs(run_snakemake, sy
 
 def test_a_failed_run_is_retried_before_being_recorded_as_failed(run_snakemake, synthetic, tmp_path, monkeypatch):
     monkeypatch.setenv("FAKE_ADMIXTURE_FAIL_K", "2")
-    cfg, p = make_cfg(tmp_path, synthetic, min_success_fraction=0.5, retries=2, subsets=1, replicates=1)
+    cfg, p = fake_cfg(tmp_path, synthetic, min_success_fraction=0.5, retries=2, subsets=1, replicates=1)
     res = run_snakemake(p)
     assert res.returncode == 0, res.stdout + res.stderr
     out = res.stdout + res.stderr

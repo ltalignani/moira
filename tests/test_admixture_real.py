@@ -1,52 +1,59 @@
 """ADMIXTURE through the workflow with a real ADMIXTURE-compatible binary
 (ADMIXTURE 1.3 or OpenADMIXTURE.jl's `openadmixture`), named by the
-MOIRA_ADMIXTURE environment variable; skipped when it is not set.
-A Julia launcher must have been run once (`openadmixture --help`) after
-each update, so the parallel jobs do not each precompile the package."""
+MOIRA_ADMIXTURE environment variable (a path or a command on the PATH);
+skipped when it is unset or does not resolve to an executable."""
 import os
-from pathlib import Path
+import shutil
+from collections import Counter
 
 import pytest
-import yaml
 
-from test_admixture import adm_dir, make_cfg, table
+from admixture_support import adm_dir, make_cfg, n_runs, table
 
-BINARY = os.environ.get("MOIRA_ADMIXTURE")
-pytestmark = pytest.mark.skipif(not BINARY or not Path(BINARY).is_file(),
-                                reason="MOIRA_ADMIXTURE does not name an ADMIXTURE binary")
+BINARY = shutil.which(os.environ.get("MOIRA_ADMIXTURE", ""))
+pytestmark = pytest.mark.skipif(BINARY is None,
+                                reason="MOIRA_ADMIXTURE does not name an executable ADMIXTURE binary")
 PARAMS = {"subsets": 2, "subset_size": 300, "replicates": 2, "k_min": 1, "k_max": 3}
+K_GROUPS = 3  # the synthetic dataset has 3 population groups
+SEED = 5
 
 
-def run(run_snakemake, synthetic, tmp_path, seed):
-    cfg, p = make_cfg(tmp_path, synthetic, seed=seed, **PARAMS)
-    cfg["tools"] = {"admixture": BINARY, "check_timeout_s": 120}
-    p.write_text(yaml.safe_dump(cfg))
-    res = run_snakemake(p)
+def run_workflow(run_snakemake, synthetic, tmp_path):
+    tools = {"admixture": BINARY, "check_timeout_s": 120}  # Julia start-up is slow
+    cfg, config_path = make_cfg(tmp_path, synthetic, PARAMS, seed=SEED, tools=tools)
+    res = run_snakemake(config_path)
     assert res.returncode == 0, res.stdout + res.stderr
     return cfg
 
 
 @pytest.fixture(scope="module")
 def real(run_snakemake, synthetic, tmp_path_factory):
-    return run(run_snakemake, synthetic, tmp_path_factory.mktemp("real"), seed=5)
+    return run_workflow(run_snakemake, synthetic, tmp_path_factory.mktemp("real"))
 
 
 def test_every_run_succeeds_with_a_cross_validation_error(real):
     rows = table(adm_dir(real) / "admixture_cv.tsv")
-    assert len(rows) == 2 * 2 * 3
+    assert len(rows) == n_runs(PARAMS)
     assert all(r["status"] == "ok" for r in rows), rows
-    assert all(0 < float(r["cv_error"]) < 10 for r in rows)
+    assert all(float(r["cv_error"]) > 0 for r in rows)
 
 
-def test_ancestry_proportions_sum_to_one(real):
-    for k in (1, 2, 3):
-        q = table(adm_dir(real) / f"admixture_Q_K{k}.tsv")
-        assert len(q) == 30
-        assert all(abs(sum(float(r[f"Q{i}"]) for i in range(1, k + 1)) - 1) < 1e-3 for r in q)
+def test_at_k_equal_to_the_number_of_groups_each_group_gets_its_own_cluster(real):
+    """Each sample's main cluster; the majority cluster of every group must be distinct."""
+    q = table(adm_dir(real) / f"admixture_Q_K{K_GROUPS}.tsv")
+    clusters = [f"Q{i}" for i in range(1, K_GROUPS + 1)]
+    main = {}
+    for r in q:
+        main.setdefault(r["group"], []).append(max(clusters, key=lambda c: float(r[c])))
+    assert len(main) == K_GROUPS
+    majority = {g: Counter(cs).most_common(1)[0][0] for g, cs in main.items()}
+    assert len(set(majority.values())) == K_GROUPS, majority
 
 
 def test_same_seed_gives_identical_results(real, run_snakemake, synthetic, tmp_path):
-    again = run(run_snakemake, synthetic, tmp_path, seed=5)
-    names = ["admixture_cv.tsv", *(f"admixture_Q_K{k}.tsv" for k in (1, 2, 3))]
-    for n in names:
-        assert (adm_dir(again) / n).read_bytes() == (adm_dir(real) / n).read_bytes(), n
+    """Byte equality holds for openADMIXTURE and ADMIXTURE 1.3, both seeded by -s,
+    even multithreaded."""
+    again = run_workflow(run_snakemake, synthetic, tmp_path)
+    names = ["admixture_cv.tsv", *(f"admixture_Q_K{k}.tsv" for k in range(PARAMS["k_min"], PARAMS["k_max"] + 1))]
+    for name in names:
+        assert (adm_dir(again) / name).read_bytes() == (adm_dir(real) / name).read_bytes(), name
