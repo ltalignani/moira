@@ -6,7 +6,7 @@
 
 **Status:** ready-for-agent
 
-**Decisions (proposed, to confirm before implementing):**
+**Decisions (confirmed 2026-11-15):**
 - One self-contained HTML file per dataset (`results/<dataset>/dashboard.html`), viewable offline: figures embedded as PNG, CSS and the small sorting/filtering script inline, no CDN or network request. No plotly (PRD environments).
 - Built by default as part of the default target, switch `dashboard: false` to turn it off; rebuilt whenever one of its inputs changes.
 - Sections: run overview (dataset name, groups with sizes and colours, contrasts, global seed, Moira commit, config digest, pinned environment versions); input check report and callable-mask summary per group; then one section per category and analysis with its figures, its result tables, the parameters actually used and the divergences-register entries that concern it; skipped groups and other warnings of the run.

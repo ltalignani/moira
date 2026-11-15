@@ -196,7 +196,7 @@ Moira is a local Snakemake pipeline. The user supplies a dataset config, a raw V
 
 ## Further Notes
 
-- Rollout order: configuration schema, input check, preparation stages, callable mask, colours and figure style; then structure (smallest category, validates the preparation stages), diversity, demography, selection, the karyotyping module, and finally the AI and MCP layers. A category is done when its synthetic-dataset test and, where references exist, its class A validation pass.
+- Rollout order: configuration schema, input check, preparation stages, callable mask, colours and figure style; then structure (smallest category, validates the preparation stages), diversity, the results dashboard, demography, selection, the karyotyping module, and finally the AI and MCP layers. A category is done when its synthetic-dataset test and, where references exist, its class A validation pass.
 - Still open and deliberately unspecified: using several grouping columns at once, region-level scatter for very long chromosomes, and using the karyotype table to stratify diversity and demography.
 - Intentional divergences from the legacy results to record in the divergences register: doubleton coverage unit, weighted FROH, shared BayPass covariance matrix, permutation panmixia test, GONE2 versus GONE1, corrected generation labels, derived seeds, scikit-allel2 version.
 - Parameter values listed as defaults come from the most recent legacy methods or from reasoned proposals accepted during decision sessions; the mask thresholds in particular should be recalibrated on real upstream data at the first run.
