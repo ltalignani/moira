@@ -15,7 +15,7 @@ if enable_analysis("gone2", moira_gone2):
     _policy = moira_groups.group_policy("gone2", GROUPS, config["min_group_size"])
     GONE2_GROUPS = [g for g in GROUPS if _policy[g] != "skip"]
     GONE2_CHROMS = moira_gone2.ANALYSIS.chromosomes(config)
-    if not GONE2_MASKING == "masked":
+    if GONE2_MASKING != "masked":
         warn("gone2: no callable mask (params.gone2.use_mask is false)")
     if GONE2_GROUPS:
         GONE2_FIGURES = figure_files(GONE2_DIR / "figures", [*(f"gone2_{g}" for g in GONE2_GROUPS), "gone2_overlay"])
@@ -55,12 +55,12 @@ rule demography_gone2_run:
     input:
         GONE2_WORK / "{group}" / "input.vcf",
     output:
-        GONE2_DIR / "runs" / "{group}" / "r{run}" / "status.json",
+        GONE2_DIR / "runs" / "{group}" / "r{run}" / "status.json",  # layout: moira.gone2.run_dir
     params:
         cfg=cfg_json("params", "species", "seed", analysis="gone2"),
         script=GONE2_SCRIPT,
         binary=(config.get("tools") or {}).get("gone2", ""),
-        outdir=lambda wc: GONE2_DIR / "runs" / wc.group / f"r{wc.run}",
+        outdir=lambda wc: moira_gone2.run_dir(GONE2_DIR / "runs", wc.group, wc.run),
         max_attempts=GONE2_RETRIES + 1,
     wildcard_constraints:
         run=r"\d+",
@@ -83,14 +83,15 @@ rule demography_gone2_run:
 
 rule demography_gone2_gather:
     input:
-        lambda wc: [GONE2_DIR / "runs" / wc.group / f"r{i}" / "status.json" for i in range(1, _gone2["runs"] + 1)],
+        lambda wc: [moira_gone2.run_dir(GONE2_DIR / "runs", wc.group, i) / "status.json"
+                    for i in moira_gone2.run_numbers(config)],
     output:
         replicates=GONE2_DIR / "{group}.replicates.tsv",
         summary=GONE2_DIR / "{group}.summary.tsv",
     params:
         cfg=cfg_json("params", "species", analysis="gone2"),
         script=GONE2_SCRIPT,
-        rundir=lambda wc: GONE2_DIR / "runs" / wc.group,
+        rundir=GONE2_DIR / "runs",
     log:
         RESULTS / "logs" / "demography_gone2_gather" / "{group}.log",
     conda:

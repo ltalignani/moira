@@ -2,43 +2,25 @@
 dataset with a stand-in binary (tests/bin/fake_gone2) that has GONE2's command
 line, output files and 20 cM chromosome minimum."""
 import math
-from pathlib import Path
 
 import pytest
 import yaml
 
+from gone2_support import gone2_dir
+from gone2_support import make_cfg as support_cfg
 from moira.gone2 import t_interval
 from moira.seeds import derive_seed
 from moira.tables import read_tsv
 
-FAKE = Path(__file__).resolve().parent / "bin" / "fake_gone2"
 GROUPS = ("popA", "popB", "popC")
 RUNS = 3
 # the synthetic chromosomes are 100 kb: at 1e-5 per base they span about 100 cM
-RATE = 1e-5
-GENERATION_TIME = 2.5
+SPECIES = {"recombination_rate": 1e-5, "generation_time": 2.5}
 
 
 def make_cfg(tmp_path, synthetic, params=None, species=None, regions=None):
-    cfg = yaml.safe_load(synthetic["config"].read_text())
-    cfg["paths"] = {"results": str(tmp_path / "r"), "scratch": str(tmp_path / "s")}
-    cfg["analyses"] = ["gone2"]
-    cfg["tools"] = {"gone2": str(FAKE)}
-    cfg["species"] = {**cfg["species"], "recombination_rate": RATE, "generation_time": GENERATION_TIME,
-                      **(species or {})}
-    cfg["params"] = {"gone2": {"runs": RUNS, "threads": 1, **(params or {})}}
-    if regions:
-        cfg["regions"] = regions
-    cfg["figures"] = {"dpi": 72, "formats": ["png"]}
-    cfg["dashboard"] = False
-    tmp_path.mkdir(parents=True, exist_ok=True)
-    config_path = tmp_path / "cfg.yaml"
-    config_path.write_text(yaml.safe_dump(cfg))
-    return cfg, config_path
-
-
-def gone2_dir(cfg) -> Path:
-    return Path(cfg["paths"]["results"]) / cfg["dataset"]["name"] / "demography" / "gone2"
+    return support_cfg(tmp_path, synthetic, {"runs": RUNS, "threads": 1, **(params or {})},
+                       species={**SPECIES, **(species or {})}, regions=regions)
 
 
 @pytest.fixture(scope="module")
@@ -87,7 +69,7 @@ def test_replicate_matrix_and_summary_per_group(gone2):
             assert int(s["n_runs"]) == RUNS
             assert float(s["ne_mean"]) == pytest.approx(sum(values) / RUNS, rel=1e-9)
             assert float(s["ne_ci_low"]) < float(s["ne_mean"]) < float(s["ne_ci_high"])
-            assert float(s["years"]) == pytest.approx(int(s["generation"]) * GENERATION_TIME)
+            assert float(s["years"]) == pytest.approx(int(s["generation"]) * SPECIES["generation_time"])
 
 
 def test_figures_per_group_and_overlay(gone2):
@@ -103,6 +85,16 @@ def test_same_seed_gives_identical_results(gone2, run_snakemake, synthetic, tmp_
     for g in GROUPS:
         for name in (f"{g}.replicates.tsv", f"{g}.summary.tsv"):
             assert (gone2_dir(again) / name).read_bytes() == (gone2_dir(gone2) / name).read_bytes(), name
+
+
+def test_structure_option_reads_gone2s_metapopulation_outputs(run_snakemake, synthetic, tmp_path):
+    """With -x GONE2 writes _GONE2_mix_* files and an N_T column instead of Ne_diploids."""
+    cfg, config_path = make_cfg(tmp_path, synthetic, params={"structure": True, "runs": 2})
+    res = run_snakemake(config_path)
+    assert res.returncode == 0, res.stdout + res.stderr
+    run = gone2_dir(cfg) / "runs" / "popA" / "r1"
+    assert all((run / f"run_GONE2_mix_{k}").exists() for k in ("Ne", "d2", "STATS"))
+    assert len(read_tsv(gone2_dir(cfg) / "popA.summary.tsv")) == 150
 
 
 def test_chromosomes_under_20_cm_are_left_out_with_a_message(run_snakemake, synthetic, tmp_path):

@@ -4,11 +4,11 @@ GONE2 needs chromosomes of at least 20 cM, so this test simulates its own
 dataset: 300 kb chromosomes at 1e-6 recombination per base (30 cM each)."""
 import os
 import shutil
-from pathlib import Path
 
 import pytest
 import yaml
 
+from gone2_support import gone2_dir, make_cfg
 from moira.tables import read_tsv
 
 BINARY = shutil.which(os.environ.get("MOIRA_GONE2", ""))
@@ -25,19 +25,10 @@ def dataset(tmp_path_factory):
 
 
 def run_workflow(run_snakemake, dataset, tmp_path):
-    cfg = yaml.safe_load(dataset["config"].read_text())
-    cfg["paths"] = {"results": str(tmp_path / "r"), "scratch": str(tmp_path / "s")}
-    cfg["analyses"] = ["gone2"]
-    cfg["tools"] = {"gone2": BINARY}
-    cfg["params"] = {"gone2": {"runs": RUNS, "threads": 2}}
-    cfg["figures"] = {"dpi": 72, "formats": ["png"]}
-    cfg["dashboard"] = False
-    tmp_path.mkdir(parents=True, exist_ok=True)
-    config_path = tmp_path / "cfg.yaml"
-    config_path.write_text(yaml.safe_dump(cfg))
+    cfg, config_path = make_cfg(tmp_path, dataset, {"runs": RUNS, "threads": 2}, binary=BINARY)
     res = run_snakemake(config_path)
     assert res.returncode == 0, res.stdout + res.stderr
-    return Path(cfg["paths"]["results"]) / cfg["dataset"]["name"] / "demography" / "gone2"
+    return gone2_dir(cfg)
 
 
 @pytest.fixture(scope="module")

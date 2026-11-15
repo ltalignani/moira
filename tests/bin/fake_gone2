@@ -3,8 +3,8 @@
 
 Same command line and output files as GONE2 2.0:
   gone2 [-g T] [-x] [-s SNPS] [-t THREADS] [-r cM/Mb] [-M MAF] [-S SEED] [-o PREFIX] FILE.vcf
-writes PREFIX_GONE2_Ne (Generation, Ne_diploids for generations 1..150),
-PREFIX_GONE2_d2 and PREFIX_GONE2_STATS. Results are deterministic in (seed,
+writes PREFIX_GONE2_Ne (Generation, Ne_diploids for generations 1..150; Ne_haploids
+with -g 1), PREFIX_GONE2_d2 and PREFIX_GONE2_STATS; with -x, PREFIX_GONE2_mix_* and N_T. Results are deterministic in (seed,
 input). FAKE_GONE2_FAIL_IF=text makes runs whose output prefix contains it fail.
 Like GONE2, it refuses chromosomes spanning less than 20 cM.
 """
@@ -53,17 +53,18 @@ for chrom, (lo, hi) in spans.items():
         sys.exit(1)
 data = "".join(line for line in vcf.read_text().splitlines(True) if not line.startswith("##"))
 rng = random.Random(f"{seed}:{zlib.crc32(data.encode())}")  # like GONE2, blind to meta-information lines
-prefix = opts.get("-o", str(vcf.with_suffix("")))
+prefix = opts.get("-o", str(vcf.with_suffix(""))) + ("_GONE2_mix" if "-x" in opts else "_GONE2")
+ne_column = "N_T" if "-x" in opts else ("Ne_haploids" if opts.get("-g") == "1" else "Ne_diploids")
 base = 5000 + 5000 * rng.random()
-with open(f"{prefix}_GONE2_Ne", "w") as fh:
-    fh.write("Generation\tNe_diploids\n")
+with open(f"{prefix}_Ne", "w") as fh:
+    fh.write(f"Generation\t{ne_column}\n")
     fh.writelines(f"{g}\t{base * (1 + g / 150) * (0.9 + 0.2 * rng.random()):.1f}\n" for g in range(1, 151))
-with open(f"{prefix}_GONE2_d2", "w") as fh:
+with open(f"{prefix}_d2", "w") as fh:
     fh.write("c_bin\tnumber_of_SNP_pairs\tObserved_d2\tPredicted_d2\n")
     for b in range(20):
         c = 0.05 / (1 + b)
         fh.write(f"{c:.8f}\t{int(1000 / (1 + b))}\t{0.1 + 0.01 * rng.random():.8f}\t{0.1:.8f}\n")
-with open(f"{prefix}_GONE2_STATS", "w") as fh:
+with open(f"{prefix}_STATS", "w") as fh:
     fh.write("# (GONE v2.0, fake)\n# Number of individuals included in the analysis:\n"
              f"{n_ind}\n# Effective Number of individuals for correlations (corrected for missing genotypes):\n"
              f"{n_ind - 0.01:.4f}\n# Number of markers in the input file:\n{n_loci}\n")

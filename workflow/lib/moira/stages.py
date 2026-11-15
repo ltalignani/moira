@@ -83,6 +83,14 @@ def _q(x) -> str:
     return shlex.quote(str(x))
 
 
+def regions_option(regions: list[dict] | None, bed: Path) -> str:
+    """bcftools `-R <bed> ` restricting to a region set (the BED is written), or ""."""
+    if not regions:
+        return ""
+    bed.write_text("".join(f"{r['chrom']}\t{r['start']}\t{r['end']}\n" for r in regions))
+    return f"-R {_q(bed)} "
+
+
 def _index(bcf: Path) -> None:
     _sh(f"bcftools index -f {_q(bcf)}")
 

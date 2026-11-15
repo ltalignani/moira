@@ -23,6 +23,7 @@ import numpy as np
 from . import params
 from .mask import read_samples
 from .seeds import derive_seed, global_seed
+from .stages import regions_option
 
 DEFAULTS = {"profile": "admixture", "subsets": 10, "subset_size": 100_000, "replicates": 10,
             "k_min": 1, "k_max": 5, "min_success_fraction": 0.9, "retries": 5}
@@ -93,11 +94,7 @@ def prepare(cfg: dict, bcfs: list[Path], prefix: Path) -> None:
     """One genome-wide plink set (SNP ids chrom:pos) from the per-chromosome stages."""
     s = ANALYSIS.settings(cfg)
     prefix.parent.mkdir(parents=True, exist_ok=True)
-    regions = ""
-    if ANALYSIS.regions(cfg):
-        bed = prefix.with_suffix(".regions.tsv")
-        bed.write_text("".join(f"{r['chrom']}\t{r['start']}\t{r['end']}\n" for r in ANALYSIS.regions(cfg)))
-        regions = f"-R {_q(bed)} "
+    regions = regions_option(ANALYSIS.regions(cfg), prefix.with_suffix(".regions.tsv"))
     concat = " ".join(_q(b) for b in bcfs)
     _sh(f"bcftools concat -a {regions}-Ob -o {_q(prefix)}.tmp.bcf {concat} && "
         f"plink2 --bcf {_q(prefix)}.tmp.bcf --allow-extra-chr --set-all-var-ids '@:#' "

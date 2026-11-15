@@ -74,7 +74,7 @@ analyses: []        # e.g. [pca, localpca, fst, gone2]; optional module pong (wi
 #     genotype_type: 0      # 0 unphased diploids, 1 haploids, 2 phased diploids, 3 low-coverage
 #     maf: null             # minor-allele-frequency cut-off (-M)
 #     structure: false      # metapopulation model (-x)
-#     threads: 4            # per run (-t)
+#     threads: 4            # per run (-t); runs in parallel = Snakemake cores / threads
 #     min_success_fraction: 0.9
 #     retries: 5
 #     use_mask: true        # on the group's callable mask

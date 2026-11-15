@@ -21,7 +21,7 @@ from pathlib import Path
 
 from . import params
 from .seeds import derive_seed, global_seed
-from .stages import _q, _sh
+from .stages import _q, _sh, regions_option
 from .tables import read_tsv, write_tsv
 
 DEFAULTS = {"genotype_type": 0, "snps": 1_000_000, "maf": None, "structure": False, "threads": 4,
@@ -37,7 +37,7 @@ def validate(cfg: dict) -> None:
     s = ANALYSIS.settings(cfg)
     found = ANALYSIS.problems(cfg, positive=("snps", "threads", "runs"), non_negative=("retries",),
                               fractions={"min_success_fraction": (0, 1, True)})
-    if s["genotype_type"] not in GENOTYPE_TYPES or isinstance(s["genotype_type"], bool):
+    if isinstance(s["genotype_type"], bool) or s["genotype_type"] not in GENOTYPE_TYPES:
         found.append(f"params.gone2.genotype_type must be one of {sorted(GENOTYPE_TYPES)} "
                      f"({', '.join(f'{k}: {v}' for k, v in GENOTYPE_TYPES.items())})")
     maf = s["maf"]
@@ -57,6 +57,35 @@ def run_seed(cfg: dict, group: str, run: int) -> int:
     return derive_seed(global_seed(cfg), "gone2", group, run)
 
 
+# ---- run layout (one directory per group and run) ---------------------------------------------
+OUTPUTS = ("Ne", "d2", "STATS")
+
+
+def run_numbers(cfg: dict) -> list[int]:
+    return list(range(1, ANALYSIS.settings(cfg)["runs"] + 1))
+
+
+def run_dir(rundir: Path, group: str, run: int) -> Path:
+    return Path(rundir) / group / f"r{run}"
+
+
+def output_file(cfg: dict, outdir: Path, kind: str) -> Path:
+    """A GONE2 output of the run in `outdir` (kind: Ne, d2 or STATS); with the
+    structure option GONE2 names them _GONE2_mix_<kind>."""
+    middle = "_GONE2_mix_" if ANALYSIS.settings(cfg)["structure"] else "_GONE2_"
+    return Path(outdir) / f"run{middle}{kind}"
+
+
+def read_ne(path: Path) -> dict[int, float]:
+    """Generation -> Ne. The second column is Ne_diploids, Ne_haploids (haploid data)
+    or N_T (structure option) depending on the run, so it is read by position."""
+    rows = read_tsv(path)
+    if not rows:
+        return {}
+    column = list(rows[0])[1]
+    return {int(r["Generation"]): float(r[column]) for r in rows}
+
+
 def t_interval(values: list[float], level: float = 0.95) -> tuple[float, float, float]:
     """(mean, low, high): Student t-interval of the mean; low and high are NaN for one value."""
     n = len(values)
@@ -74,11 +103,7 @@ def prepare(cfg: dict, group: str, bcfs: list[Path], out_vcf: Path, chroms_tsv: 
     """The group's plain VCF (GT only) for GONE2, without chromosomes under 20 cM."""
     out_vcf.parent.mkdir(parents=True, exist_ok=True)
     tmp = out_vcf.with_suffix(".all.bcf")
-    regions = ""
-    if ANALYSIS.regions(cfg):
-        bed = out_vcf.with_suffix(".regions.tsv")
-        bed.write_text("".join(f"{r['chrom']}\t{r['start']}\t{r['end']}\n" for r in ANALYSIS.regions(cfg)))
-        regions = f"-R {_q(bed)} "
+    regions = regions_option(ANALYSIS.regions(cfg), out_vcf.with_suffix(".regions.tsv"))
     _sh(f"bcftools concat --no-version -a {regions}-Ou {' '.join(_q(b) for b in bcfs)} "
         f"| bcftools annotate --no-version -x INFO,^FORMAT/GT -Ob -o {_q(tmp)} && bcftools index -f {_q(tmp)}")
     spans = _spans(tmp)
@@ -133,12 +158,12 @@ def run(cfg: dict, binary: Path, vcf: Path, group: str, run_no: int, threads: in
     """One seeded GONE2 run; a run that fails on its last attempt is recorded as failed."""
     outdir.mkdir(parents=True, exist_ok=True)
     seed = run_seed(cfg, group, run_no)
-    prefix = outdir / "run"
-    proc = subprocess.run(command(cfg, binary, vcf.resolve(), prefix, seed, threads),
+    proc = subprocess.run(command(cfg, binary, vcf.resolve(), outdir / "run", seed, threads),
                           cwd=outdir, capture_output=True, text=True, check=False)
     (outdir / "gone2.log").write_text(proc.stdout + proc.stderr)
-    ne = Path(f"{prefix}_GONE2_Ne")
-    ok = proc.returncode == 0 and ne.exists() and len(read_tsv(ne)) > 0
+    # the run is kept with all three files (the robustness statistic reads d2 and STATS)
+    files = [output_file(cfg, outdir, kind) for kind in OUTPUTS]
+    ok = proc.returncode == 0 and all(f.exists() for f in files) and bool(read_ne(files[0]))
     if not ok and not last_attempt:  # let Snakemake retry (with more memory)
         print(proc.stdout + proc.stderr, file=sys.stderr)
         return 1
@@ -150,19 +175,18 @@ def run(cfg: dict, binary: Path, vcf: Path, group: str, run_no: int, threads: in
 # ---- gather -----------------------------------------------------------------------------------
 def gather(cfg: dict, group: str, rundir: Path, out_replicates: Path, out_summary: Path) -> None:
     s = ANALYSIS.settings(cfg)
-    runs = list(range(1, s["runs"] + 1))
-    status = {i: json.loads((rundir / f"r{i}" / "status.json").read_text())["status"] for i in runs}
+    runs = run_numbers(cfg)
+    status = {i: json.loads((run_dir(rundir, group, i) / "status.json").read_text())["status"] for i in runs}
     ok = [i for i in runs if status[i] == "ok"]
     if len(ok) < s["min_success_fraction"] * len(runs):
         raise SystemExit(f"gone2: {group}: only {len(ok)} of {len(runs)} runs succeeded, fewer than "
                          f"params.gone2.min_success_fraction ({s['min_success_fraction']}); see the run logs "
                          f"in {rundir}")
-    ne = {i: {int(r["Generation"]): float(r["Ne_diploids"]) for r in read_tsv(rundir / f"r{i}" / "run_GONE2_Ne")}
-          for i in ok}
+    ne = {i: read_ne(output_file(cfg, run_dir(rundir, group, i), "Ne")) for i in ok}
     generations = sorted(set().union(*(set(v) for v in ne.values())))
     write_tsv(out_replicates, ["generation", *(f"r{i}" for i in ok)],
               [{"generation": g, **{f"r{i}": ne[i].get(g) for i in ok}} for g in generations])
-    gen_time = (cfg.get("species") or {}).get("generation_time")
+    gen_time = cfg["species"].get("generation_time")
     rows = []
     for g in generations:
         values = [ne[i][g] for i in ok if g in ne[i]]
