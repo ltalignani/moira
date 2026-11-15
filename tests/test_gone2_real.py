@@ -8,12 +8,11 @@ import shutil
 import pytest
 import yaml
 
-from gone2_support import gone2_dir, make_cfg
+from gone2_support import GROUPS, gone2_dir, make_cfg
 from moira.tables import read_tsv
 
 BINARY = shutil.which(os.environ.get("MOIRA_GONE2", ""))
 pytestmark = pytest.mark.skipif(BINARY is None, reason="MOIRA_GONE2 does not name an executable GONE2 binary")
-GROUPS = ("popA", "popB", "popC")
 RUNS = 2
 STATS_N = "# Effective Number of individuals for correlations (corrected for missing genotypes):"
 
@@ -61,9 +60,10 @@ def test_same_seed_gives_identical_results(real, run_snakemake, dataset, tmp_pat
 
 
 def test_robustness_statistic_from_real_gone2_files(real):
-    """The real _d2 and _STATS files feed G: a sparse curve within GONE2's generations."""
+    """The real _d2 and _STATS files feed G: a sparse curve of 10 to 20 points (some
+    margin above, the bin count depends on the data) within GONE2's generations."""
     rows = read_tsv(real / "gone2_robustness.tsv")
     for g in GROUPS:
         mine = [r for r in rows if r["group"] == g]
-        assert 5 <= len(mine) <= 150, (g, len(mine))
+        assert 10 <= len(mine) <= 25, (g, len(mine))
         assert all(float(r["g_mean"]) > 0 and float(r["n"]) > 0 for r in mine)

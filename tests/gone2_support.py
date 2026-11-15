@@ -5,6 +5,9 @@ from pathlib import Path
 import yaml
 
 FAKE = Path(__file__).resolve().parent / "bin" / "fake_gone2"
+GROUPS = ("popA", "popB", "popC")
+# the synthetic chromosomes are 100 kb: at 1e-5 per base they span about 100 cM
+SPECIES = {"recombination_rate": 1e-5, "generation_time": 2.5}
 
 
 def make_cfg(tmp_path, dataset, params, binary=FAKE, species=None, regions=None):

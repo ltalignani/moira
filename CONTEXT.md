@@ -85,7 +85,7 @@ The species' mutation rate per site per generation, shared by every demographic 
 _Avoid_: substitution rate, mu per year
 
 **Robustness statistic (G)**:
-GONE2's per-generation power diagnostic G = n·√ϑ/Ne: below 10 an Ne estimate is unreliable, above 100 it is good.
+GONE2's per-generation power diagnostic G = n·√ϑ/Ne, read in three reliability classes: _low_ below 10 (the Ne estimate is unreliable), _minimal_ from 10 up to 100, _good_ from 100 on.
 _Avoid_: confidence score, quality index
 
 **Tool family**:

@@ -2,6 +2,7 @@
 from moira import gone2 as moira_gone2
 
 GONE2_DIR = RESULTS / "demography" / "gone2"
+GONE2_ROBUSTNESS = GONE2_DIR / "gone2_robustness.tsv"
 GONE2_WORK = SCRATCH / "gone2"
 GONE2_SCRIPT = Path(workflow.basedir) / "scripts" / "demography_gone2.py"
 _gone2 = moira_gone2.ANALYSIS.settings(config)
@@ -21,13 +22,13 @@ if enable_analysis("gone2", moira_gone2):
         GONE2_FIGURES = figure_files(GONE2_DIR / "figures", [*(f"gone2_{g}" for g in GONE2_GROUPS), "gone2_overlay"])
         GONE2_G_FIGURES = figure_files(GONE2_DIR / "figures", [f"gone2_robustness_{g}" for g in GONE2_GROUPS])
         TARGETS += [*(GONE2_DIR / f"{g}.summary.tsv" for g in GONE2_GROUPS), *GONE2_FIGURES,
-                    GONE2_DIR / "gone2_robustness.tsv", *GONE2_G_FIGURES]
+                    GONE2_ROBUSTNESS, *GONE2_G_FIGURES]
     else:
         warn("gone2: no group reaches the minimum group size; no GONE2 run")
     dashboard_entry("gone2", "GONE2 (Ne from linkage disequilibrium, independent runs)",
                     [*GONE2_FIGURES, *GONE2_G_FIGURES],
                     [*(GONE2_DIR / f"{g}.{t}.tsv" for g in GONE2_GROUPS for t in ("summary", "replicates", "chromosomes")),
-                     *([GONE2_DIR / "gone2_robustness.tsv"] if GONE2_GROUPS else [])],
+                     *([GONE2_ROBUSTNESS] if GONE2_GROUPS else [])],
                     _gone2, ["gone2-vs-gone1", "generation-labels", "derived-seeds", "gone2-g-generation-mapping"])
 
 
@@ -137,13 +138,15 @@ rule demography_gone2_figures:
 
 
 # robustness statistic G = n·sqrt(theta)/Ne per generation (moira.gone2.run_g), on the
-# successful independent runs; no validation reference (BLAG GONE2 robustness notebooks)
+# successful independent runs; no validation reference (BLAG GONE2 robustness notebooks).
+# The summaries are inputs so that gather's min_success_fraction check gates G too.
 rule demography_gone2_robustness:
     input:
-        [moira_gone2.run_dir(GONE2_DIR / "runs", g, i) / "status.json"
-         for g in GONE2_GROUPS for i in moira_gone2.run_numbers(config)],
+        runs=[moira_gone2.run_dir(GONE2_DIR / "runs", g, i) / "status.json"
+              for g in GONE2_GROUPS for i in moira_gone2.run_numbers(config)],
+        summaries=[GONE2_DIR / f"{g}.summary.tsv" for g in GONE2_GROUPS],
     output:
-        GONE2_DIR / "gone2_robustness.tsv",
+        GONE2_ROBUSTNESS,
     params:
         cfg=cfg_json("params", "species", analysis="gone2"),
         script=GONE2_SCRIPT,
@@ -165,7 +168,7 @@ rule demography_gone2_robustness:
 
 rule demography_gone2_robustness_figures:
     input:
-        table=GONE2_DIR / "gone2_robustness.tsv",
+        table=GONE2_ROBUSTNESS,
         summaries=[GONE2_DIR / f"{g}.summary.tsv" for g in GONE2_GROUPS],
         colors=FIG_DIR / "colors.tsv",
     output:

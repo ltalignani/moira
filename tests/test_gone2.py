@@ -6,16 +6,13 @@ import math
 import pytest
 import yaml
 
-from gone2_support import gone2_dir
+from gone2_support import GROUPS, SPECIES, gone2_dir
 from gone2_support import make_cfg as support_cfg
-from moira.gone2 import t_interval
+from moira.gone2 import reliability, t_interval
 from moira.seeds import derive_seed
 from moira.tables import read_tsv
 
-GROUPS = ("popA", "popB", "popC")
 RUNS = 3
-# the synthetic chromosomes are 100 kb: at 1e-5 per base they span about 100 cM
-SPECIES = {"recombination_rate": 1e-5, "generation_time": 2.5}
 
 
 def make_cfg(tmp_path, synthetic, params=None, species=None, regions=None):
@@ -79,6 +76,32 @@ def test_figures_per_group_and_overlay(gone2):
             assert (figs / f"{name}.{ext}").stat().st_size > 0, name
 
 
+def test_robustness_table_for_every_group(gone2):
+    rows = read_tsv(gone2_dir(gone2) / "gone2_robustness.tsv")
+    assert list(rows[0]) == ["group", "generation", "years", "n_runs", "n", "theta", "ne", "g_mean",
+                             "g_ci_low", "g_ci_high", "reliability"]
+    assert {r["group"] for r in rows} == set(GROUPS)
+    for r in rows:
+        assert 1 <= int(r["generation"]) <= 150
+        assert int(r["n_runs"]) == RUNS
+        assert float(r["years"]) == pytest.approx(int(r["generation"]) * SPECIES["generation_time"])
+        assert r["reliability"] == reliability(float(r["g_mean"]), [10, 100])
+
+
+def test_robustness_figure_per_group(gone2):
+    figs = gone2_dir(gone2) / "figures"
+    for g in GROUPS:
+        for ext in ("png", "csv"):
+            assert (figs / f"gone2_robustness_{g}.{ext}").stat().st_size > 0, g
+
+
+def test_robustness_thresholds_are_checked(run_snakemake, synthetic, tmp_path):
+    _cfg, config_path = make_cfg(tmp_path, synthetic, {"g_thresholds": [100, 10]})
+    res = run_snakemake(config_path, "--dry-run")
+    assert res.returncode != 0
+    assert "params.gone2.g_thresholds" in res.stdout + res.stderr
+
+
 def test_same_seed_gives_identical_results(gone2, run_snakemake, synthetic, tmp_path):
     again, config_path = make_cfg(tmp_path, synthetic)
     assert run_snakemake(config_path).returncode == 0
@@ -117,10 +140,11 @@ def test_no_chromosome_long_enough_stops_with_a_message(run_snakemake, synthetic
 
 def test_gather_requires_a_minimum_fraction_of_successful_runs(run_snakemake, synthetic, tmp_path, monkeypatch):
     monkeypatch.setenv("FAKE_GONE2_FAIL_IF", "/r2/")  # run 2 of every group fails
-    _cfg, config_path = make_cfg(tmp_path / "strict", synthetic, params={"retries": 0})
+    strict, config_path = make_cfg(tmp_path / "strict", synthetic, params={"retries": 0})
     res = run_snakemake(config_path)
     assert res.returncode != 0
     assert "2 of 3" in res.stdout + res.stderr
+    assert not (gone2_dir(strict) / "gone2_robustness.tsv").exists()  # G is gated by the same check
     cfg, config_path = make_cfg(tmp_path / "lenient", synthetic, params={"retries": 0, "min_success_fraction": 0.5})
     res = run_snakemake(config_path)
     assert res.returncode == 0, res.stdout + res.stderr

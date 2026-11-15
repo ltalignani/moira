@@ -6,6 +6,7 @@ import math
 from pathlib import Path
 
 from ..figures import new_figure, read_colors, save_figure, set_title
+from ..gone2 import ANALYSIS
 from ..tables import read_tsv
 
 NE_LABEL = "Ne (mean, 95% t-interval)"
@@ -64,7 +65,6 @@ def plot_robustness(cfg: dict, table: Path, summaries: dict[str, Path], colors_t
     """Per group: Ne (mean and interval, log, left axis) and G (right axis, markers joined
     by a dashed line, since the curve is interpolated across sparse bins), with the
     reliability thresholds. The main GONE2 figures stay unshaded."""
-    from ..gone2 import ANALYSIS
     low, high = ANALYSIS.settings(cfg)["g_thresholds"]
     colors = read_colors(colors_tsv)
     g_rows = read_tsv(table)

@@ -1,11 +1,9 @@
 """GONE2's robustness statistic G = n·sqrt(theta)/Ne (Santiago et al. 2020,
-supplementary section 11): checked by hand on a fabricated run, then observed
-through the workflow with the stand-in binary."""
+supplementary section 11), checked by hand on a fabricated run. Through the
+workflow it is observed in test_gone2.py and test_gone2_real.py."""
 import pytest
 
-from gone2_support import gone2_dir, make_cfg
 from moira.gone2 import reliability, run_g
-from moira.tables import read_tsv
 
 STATS = """# (GONE v2.0)
 # Number of individuals included in the analysis:
@@ -46,41 +44,3 @@ def test_reliability_classes_from_the_thresholds():
     assert [reliability(g, [10, 100]) for g in (5.0, 10.0, 50.0, 100.0, 500.0)] == [
         "low", "minimal", "minimal", "good", "good"]
 
-
-# ---- through the workflow -----------------------------------------------------------------------
-GROUPS = ("popA", "popB", "popC")
-SPECIES = {"recombination_rate": 1e-5, "generation_time": 2.5}  # 100 kb chromosomes: ~100 cM
-
-
-@pytest.fixture(scope="module")
-def robust(run_snakemake, synthetic, tmp_path_factory):
-    cfg, config_path = make_cfg(tmp_path_factory.mktemp("gone2_g"), synthetic, {"runs": 3, "threads": 1},
-                                species=SPECIES)
-    res = run_snakemake(config_path)
-    assert res.returncode == 0, res.stdout + res.stderr
-    return cfg
-
-
-def test_robustness_table_for_every_group(robust):
-    rows = read_tsv(gone2_dir(robust) / "gone2_robustness.tsv")
-    assert list(rows[0]) == ["group", "generation", "years", "n_runs", "n", "theta", "ne", "g_mean",
-                             "g_ci_low", "g_ci_high", "reliability"]
-    assert {r["group"] for r in rows} == set(GROUPS)
-    for r in rows:
-        assert 1 <= int(r["generation"]) <= 150
-        assert float(r["years"]) == pytest.approx(int(r["generation"]) * SPECIES["generation_time"])
-        assert r["reliability"] == reliability(float(r["g_mean"]), [10, 100])
-
-
-def test_robustness_figure_per_group(robust):
-    figs = gone2_dir(robust) / "figures"
-    for g in GROUPS:
-        for ext in ("png", "csv"):
-            assert (figs / f"gone2_robustness_{g}.{ext}").stat().st_size > 0, g
-
-
-def test_thresholds_are_checked(run_snakemake, synthetic, tmp_path):
-    _cfg, config_path = make_cfg(tmp_path, synthetic, {"g_thresholds": [100, 10]}, species=SPECIES)
-    res = run_snakemake(config_path, "--dry-run")
-    assert res.returncode != 0
-    assert "params.gone2.g_thresholds" in res.stdout + res.stderr
