@@ -47,7 +47,7 @@ update first, so the parallel jobs do not each precompile the package:
 MOIRA_ADMIXTURE=/opt/homebrew/bin/openadmixture pytest tests/test_admixture_real.py
 ```
 
-The optional pong module (`params.admixture.pong: true`) needs pong, which
+The optional pong module (`pong` in `analyses`, with `admixture`) needs pong, which
 requires numpy < 2: the workflow runs it in its own conda environment, and its
 test builds a virtual environment once into `tests/.data/pong` (network access
 the first time). pong is run headless; to browse its interactive page, run it

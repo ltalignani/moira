@@ -13,14 +13,14 @@ from admixture_support import adm_dir, make_cfg, n_runs, run_with_pong, table
 BINARY = shutil.which(os.environ.get("MOIRA_ADMIXTURE", ""))
 pytestmark = pytest.mark.skipif(BINARY is None,
                                 reason="MOIRA_ADMIXTURE does not name an executable ADMIXTURE binary")
-PARAMS = {"subsets": 2, "subset_size": 300, "replicates": 2, "k_min": 1, "k_max": 3, "pong": True}
+PARAMS = {"subsets": 2, "subset_size": 300, "replicates": 2, "k_min": 1, "k_max": 3}
 K_GROUPS = 3  # the synthetic dataset has 3 population groups
 SEED = 5
 
 
 def run_workflow(run_snakemake, synthetic, tmp_path):
     tools = {"admixture": BINARY, "check_timeout_s": 120}  # Julia start-up is slow
-    cfg, config_path = make_cfg(tmp_path, synthetic, PARAMS, seed=SEED, tools=tools)
+    cfg, config_path = make_cfg(tmp_path, synthetic, PARAMS, seed=SEED, tools=tools, pong=True)
     run_with_pong(run_snakemake, config_path)
     return cfg
 

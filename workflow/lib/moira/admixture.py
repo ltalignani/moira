@@ -6,7 +6,7 @@ per (subset, K, replicate) with its own seed and output (interrupted runs
 resume) -> gather (cross-validation table, best Q matrix per K, minimum share
 of successful runs) -> figures. Every seed derives from the global seed.
 The best replicate of a K is its run with the lowest cross-validation error.
-Optional (params.admixture.pong): pong aligns all runs, see moira.pong.
+Optional module `pong` (enabled in `analyses`): aligns all runs, see moira.pong.
 """
 from __future__ import annotations
 
@@ -25,8 +25,7 @@ from .mask import read_samples
 from .seeds import derive_seed, global_seed
 
 DEFAULTS = {"profile": "admixture", "subsets": 10, "subset_size": 100_000, "replicates": 10,
-            "k_min": 1, "k_max": 5, "min_success_fraction": 0.9, "retries": 5,
-            "pong": False}
+            "k_min": 1, "k_max": 5, "min_success_fraction": 0.9, "retries": 5}
 
 
 ANALYSIS = params.Analysis("admixture", DEFAULTS)
@@ -64,8 +63,6 @@ def validate(cfg: dict) -> None:
     ks_valid = all(params._is_int(s[k]) and s[k] >= 1 for k in ("k_min", "k_max"))
     if ks_valid and s["k_min"] > s["k_max"]:
         found.append(f"params.admixture: k_min ({s['k_min']}) is larger than k_max ({s['k_max']})")
-    if not isinstance(s["pong"], bool):
-        found.append(f"params.admixture.pong must be true or false, not {s['pong']!r}")
     params.raise_if(found)
 
 

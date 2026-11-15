@@ -1,6 +1,7 @@
 """The optional pong module observed through the workflow, with the stand-in
 ADMIXTURE binary; `pong` comes first on the PATH from tests/.data/pong."""
 import pytest
+import yaml
 
 from admixture_support import adm_dir, make_cfg, n_runs, run_with_pong, table
 
@@ -9,7 +10,7 @@ PARAMS = {"subsets": 2, "subset_size": 200, "replicates": 2, "k_min": 1, "k_max"
 
 @pytest.fixture(scope="module")
 def with_pong(run_snakemake, synthetic, tmp_path_factory):
-    cfg, config_path = make_cfg(tmp_path_factory.mktemp("pong"), synthetic, {**PARAMS, "pong": True})
+    cfg, config_path = make_cfg(tmp_path_factory.mktemp("pong"), synthetic, PARAMS, pong=True)
     run_with_pong(run_snakemake, config_path)
     return cfg
 
@@ -22,11 +23,13 @@ def test_pong_is_off_by_default(run_snakemake, synthetic, tmp_path):
     assert "structure_admixture_pong" not in res.stdout
 
 
-def test_pong_must_be_a_boolean(run_snakemake, synthetic, tmp_path):
-    _cfg, config_path = make_cfg(tmp_path, synthetic, {**PARAMS, "pong": "yes"})
+def test_pong_requires_admixture(run_snakemake, synthetic, tmp_path):
+    cfg, config_path = make_cfg(tmp_path, synthetic, PARAMS, pong=True)
+    cfg["analyses"] = ["pong"]
+    config_path.write_text(yaml.safe_dump(cfg))
     res = run_snakemake(config_path, "--dry-run")
     assert res.returncode != 0
-    assert "params.admixture.pong must be true or false" in res.stdout + res.stderr
+    assert "analysis 'pong' requires analysis 'admixture' to be enabled" in res.stdout + res.stderr
 
 
 def test_pong_aligns_every_successful_run(with_pong):

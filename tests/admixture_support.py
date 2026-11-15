@@ -47,11 +47,12 @@ def n_runs(params: dict) -> int:
     return params["subsets"] * params["replicates"] * (params["k_max"] - params["k_min"] + 1)
 
 
-def make_cfg(tmp_path, synthetic, params, seed=11, tools=None):
-    """Write an ADMIXTURE-only config; `tools` defaults to the stand-in binary."""
+def make_cfg(tmp_path, synthetic, params, seed=11, tools=None, pong=False):
+    """Write an ADMIXTURE-only config (plus the pong module with `pong`);
+    `tools` defaults to the stand-in binary."""
     cfg = yaml.safe_load(synthetic["config"].read_text())
     cfg["paths"] = {"results": str(tmp_path / "r"), "scratch": str(tmp_path / "s")}
-    cfg["analyses"] = ["admixture"]
+    cfg["analyses"] = ["admixture", "pong"] if pong else ["admixture"]
     cfg["tools"] = tools or {"admixture": str(FAKE)}
     cfg["filters"] = {"admixture": {"ld": None}}  # the synthetic genome is too small for LD pruning
     cfg["params"] = {"admixture": params}

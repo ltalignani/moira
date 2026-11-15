@@ -217,7 +217,7 @@ if enable_analysis("admixture", moira_admixture):
     ADM_FIGURES = figure_files(ADM_DIR / "figures", ["admixture_cv_error", "admixture_cv_delta",
                                                      *(f"admixture_q_K{k}" for k in ADM_KS)])
     TARGETS += [ADM_DIR / "admixture_cv.tsv", *ADM_FIGURES]
-    if _adm["pong"]:
+    if "pong" in config["analyses"]:  # optional module; the config check requires admixture
         TARGETS += [ADM_DIR / "admixture_pong_alignment.tsv",
                     *figure_files(ADM_DIR / "figures", ["admixture_q_aligned"])]
 else:
@@ -360,7 +360,7 @@ rule structure_admixture_figures:
         "--colors {input.colors:q} --figdir {params.figdir:q} 2> {log:q}"
 
 
-# ---- pong (optional, params.admixture.pong) ---------------------------------------------------
+# ---- pong (optional module, enabled in `analyses`) ---------------------------------------------------
 # pong aligns the runs headless; its inputs stay beside its outputs so that its
 # interactive page can be opened later with the same files (see README).
 ADM_PONG = ADM_DIR / "pong"

@@ -1,4 +1,4 @@
-"""Optional pong module: align the ADMIXTURE runs across replicates and K with
+"""Optional module `pong` (enabled in `analyses` with admixture): align the ADMIXTURE runs across replicates and K with
 pong (run headless by the workflow, in its own environment), then read its alignment back to
 colour each K's best replicate consistently across K.
 
