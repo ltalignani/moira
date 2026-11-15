@@ -1,4 +1,4 @@
-"""CLI wrapper: python structure_admixture.py {prepare|subset|run|gather|plot} ..."""
+"""CLI wrapper: python structure_admixture.py {prepare|subset|run|gather|plot|pong-prepare|pong-align|pong-plot} ..."""
 import sys
 from pathlib import Path
 

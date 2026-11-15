@@ -46,3 +46,14 @@ update first, so the parallel jobs do not each precompile the package:
 ```
 MOIRA_ADMIXTURE=/opt/homebrew/bin/openadmixture pytest tests/test_admixture_real.py
 ```
+
+The optional pong module (`params.admixture.pong: true`) needs pong, which
+requires numpy < 2: the workflow runs it in its own conda environment, and its
+test builds a virtual environment once into `tests/.data/pong` (network access
+the first time). pong is run headless; to browse its interactive page, run it
+again on the inputs Moira wrote (results/<dataset>/structure/admixture/pong/inputs),
+for instance from the pong conda environment Snakemake created under `.snakemake/conda`:
+
+```
+pong -m filemap.txt -i ind2pop.txt -n pop_names.txt -o pong_page -f -g
+```

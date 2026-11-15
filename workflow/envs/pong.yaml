@@ -1,0 +1,13 @@
+name: moira-pong
+# pong 1.5 is on PyPI only and needs numpy < 2 and networkx < 3, hence its own
+# environment, created only when params.admixture.pong is enabled.
+channels: [conda-forge]
+dependencies:
+  - python=3.12
+  - numpy=1.26.4
+  - networkx=2.8.8
+  - munkres=1.1.4
+  - tornado=6.5.2
+  - pip
+  - pip:
+      - pong==1.5

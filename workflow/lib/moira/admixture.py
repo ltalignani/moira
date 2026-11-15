@@ -6,6 +6,7 @@ per (subset, K, replicate) with its own seed and output (interrupted runs
 resume) -> gather (cross-validation table, best Q matrix per K, minimum share
 of successful runs) -> figures. Every seed derives from the global seed.
 The best replicate of a K is its run with the lowest cross-validation error.
+Optional (params.admixture.pong): pong aligns all runs, see moira.pong.
 """
 from __future__ import annotations
 
@@ -24,7 +25,8 @@ from .mask import read_samples
 from .seeds import derive_seed, global_seed
 
 DEFAULTS = {"profile": "admixture", "subsets": 10, "subset_size": 100_000, "replicates": 10,
-            "k_min": 1, "k_max": 5, "min_success_fraction": 0.9, "retries": 5}
+            "k_min": 1, "k_max": 5, "min_success_fraction": 0.9, "retries": 5,
+            "pong": False}
 
 
 ANALYSIS = params.Analysis("admixture", DEFAULTS)
@@ -39,6 +41,8 @@ def validate(cfg: dict) -> None:
     ks_valid = all(params._is_int(s[k]) and s[k] >= 1 for k in ("k_min", "k_max"))
     if ks_valid and s["k_min"] > s["k_max"]:
         found.append(f"params.admixture: k_min ({s['k_min']}) is larger than k_max ({s['k_max']})")
+    if not isinstance(s["pong"], bool):
+        found.append(f"params.admixture.pong must be true or false, not {s['pong']!r}")
     params.raise_if(found)
 
 
@@ -204,7 +208,28 @@ def main(argv=None) -> int:
     f.add_argument("--outdir", required=True, type=Path)
     f.add_argument("--colors", required=True, type=Path)
     f.add_argument("--figdir", required=True, type=Path)
+    pp = sub.add_parser("pong-prepare")
+    pp.add_argument("--cv", required=True, type=Path)
+    pp.add_argument("--rundir", required=True, type=Path)
+    pp.add_argument("--samples", required=True, type=Path)
+    pp.add_argument("--colors", required=True, type=Path)
+    pp.add_argument("--outdir", required=True, type=Path)
+    pa = sub.add_parser("pong-align")
+    pa.add_argument("--config-json", required=True)
+    pa.add_argument("--outdir", required=True, type=Path)
+    pa.add_argument("--pong-dir", required=True, type=Path)
+    pa.add_argument("--out", required=True, type=Path)
+    pf = sub.add_parser("pong-plot")
+    pf.add_argument("--config-json", required=True)
+    pf.add_argument("--outdir", required=True, type=Path)
+    pf.add_argument("--alignment", required=True, type=Path)
+    pf.add_argument("--colors", required=True, type=Path)
+    pf.add_argument("--figdir", required=True, type=Path)
     a = ap.parse_args(argv)
+    if a.cmd == "pong-prepare":
+        from .pong import prepare as pong_prepare
+        pong_prepare(a.cv, a.rundir, a.samples, a.colors, a.outdir)
+        return 0
     cfg = json.loads(a.config_json)
     if a.cmd == "prepare":
         prepare(cfg, a.bcfs, a.prefix)
@@ -215,6 +240,12 @@ def main(argv=None) -> int:
         return run(a.binary, a.bed, a.k, seed, a.threads, a.outdir, a.attempt >= a.max_attempts)
     elif a.cmd == "gather":
         gather(cfg, a.rundir, a.samples, a.outdir)
+    elif a.cmd == "pong-align":
+        from .pong import alignment_table
+        alignment_table(cfg, a.outdir, a.pong_dir, a.out)
+    elif a.cmd == "pong-plot":
+        from .plots.admixture import plot_aligned
+        plot_aligned(cfg, a.outdir, a.alignment, a.colors, a.figdir)
     else:
         from .plots.admixture import plot
         plot(cfg, a.outdir, a.colors, a.figdir)

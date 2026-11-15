@@ -217,6 +217,9 @@ if enable_analysis("admixture", moira_admixture):
     ADM_FIGURES = figure_files(ADM_DIR / "figures", ["admixture_cv_error", "admixture_cv_delta",
                                                      *(f"admixture_q_K{k}" for k in ADM_KS)])
     TARGETS += [ADM_DIR / "admixture_cv.tsv", *ADM_FIGURES]
+    if _adm["pong"]:
+        TARGETS += [ADM_DIR / "admixture_pong_alignment.tsv",
+                    *figure_files(ADM_DIR / "figures", ["admixture_q_aligned"])]
 else:
     ADM_CHROMS, ADM_RUNS, ADM_KS, ADM_FIGURES = [], [], [], []
 
@@ -355,3 +358,109 @@ rule structure_admixture_figures:
     shell:
         "python {params.script:q} plot --config-json {params.cfg:q} --outdir {params.outdir:q} "
         "--colors {input.colors:q} --figdir {params.figdir:q} 2> {log:q}"
+
+
+# ---- pong (optional, params.admixture.pong) ---------------------------------------------------
+# pong aligns the runs headless; its inputs stay beside its outputs so that its
+# interactive page can be opened later with the same files (see README).
+ADM_PONG = ADM_DIR / "pong"
+ADM_PONG_INPUTS = [ADM_PONG / "inputs" / f for f in ("filemap.txt", "ind2pop.txt", "pop_names.txt")]
+
+
+rule structure_admixture_pong_inputs:
+    input:
+        cv=ADM_DIR / "admixture_cv.tsv",
+        samples=CHECK_DIR / "samples.tsv",
+        colors=FIG_DIR / "colors.tsv",
+    output:
+        ADM_PONG_INPUTS,
+    params:
+        script=ADM_SCRIPT,
+        rundir=ADM_DIR / "runs",
+        outdir=ADM_PONG / "inputs",
+    log:
+        RESULTS / "logs" / "structure_admixture_pong_inputs.log",
+    conda:
+        "../envs/python-popgen.yaml"
+    threads: 1
+    resources:
+        mem_mb=attempt_mem(2000),
+    benchmark:
+        RESULTS / "benchmarks" / "structure_admixture_pong_inputs.tsv"
+    shell:
+        "python {params.script:q} pong-prepare --cv {input.cv:q} --rundir {params.rundir:q} "
+        "--samples {input.samples:q} --colors {input.colors:q} --outdir {params.outdir:q} 2> {log:q}"
+
+
+rule structure_admixture_pong:
+    input:
+        ADM_PONG_INPUTS,
+    output:
+        summary=ADM_PONG / "output" / "result_summary.txt",
+        per_k=ADM_PONG / "output" / "best_alignment_per_K.txt",
+    params:
+        outdir=ADM_PONG / "output",
+    log:
+        RESULTS / "logs" / "structure_admixture_pong.log",
+    conda:
+        "../envs/pong.yaml"
+    threads: 1
+    resources:
+        mem_mb=attempt_mem(4000),
+    benchmark:
+        RESULTS / "benchmarks" / "structure_admixture_pong.tsv"
+    shell:
+        # no server, greedy fallback instead of an interactive prompt, overwrite, verbose
+        # (the verbose mode writes the alignment files)
+        "pong -m {input[0]:q} -i {input[1]:q} -n {input[2]:q} -o {params.outdir:q} "
+        "--disable_server -f -g -v < /dev/null > {log:q} 2>&1"
+
+
+rule structure_admixture_pong_alignment:
+    input:
+        per_k=ADM_PONG / "output" / "best_alignment_per_K.txt",
+        q=[ADM_DIR / f"admixture_Q_K{k}.tsv" for k in ADM_KS],
+    output:
+        ADM_DIR / "admixture_pong_alignment.tsv",
+    params:
+        cfg=cfg_json("params", analysis="admixture"),
+        script=ADM_SCRIPT,
+        outdir=ADM_DIR,
+        pong_dir=ADM_PONG / "output",
+    log:
+        RESULTS / "logs" / "structure_admixture_pong_alignment.log",
+    conda:
+        "../envs/python-popgen.yaml"
+    threads: 1
+    resources:
+        mem_mb=attempt_mem(2000),
+    benchmark:
+        RESULTS / "benchmarks" / "structure_admixture_pong_alignment.tsv"
+    shell:
+        "python {params.script:q} pong-align --config-json {params.cfg:q} --outdir {params.outdir:q} "
+        "--pong-dir {params.pong_dir:q} --out {output:q} 2> {log:q}"
+
+
+rule structure_admixture_pong_figures:
+    input:
+        alignment=ADM_DIR / "admixture_pong_alignment.tsv",
+        colors=FIG_DIR / "colors.tsv",
+    output:
+        figure_files(ADM_DIR / "figures", ["admixture_q_aligned"]),
+    params:
+        cfg=cfg_json("params", "figures", analysis="admixture"),
+        script=ADM_SCRIPT,
+        outdir=ADM_DIR,
+        figdir=ADM_DIR / "figures",
+    log:
+        RESULTS / "logs" / "structure_admixture_pong_figures.log",
+    conda:
+        "../envs/python-popgen.yaml"
+    threads: 1
+    resources:
+        mem_mb=attempt_mem(4000),
+    benchmark:
+        RESULTS / "benchmarks" / "structure_admixture_pong_figures.tsv"
+    shell:
+        "python {params.script:q} pong-plot --config-json {params.cfg:q} --outdir {params.outdir:q} "
+        "--alignment {input.alignment:q} --colors {input.colors:q} --figdir {params.figdir:q} 2> {log:q}"
