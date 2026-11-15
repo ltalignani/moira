@@ -80,6 +80,10 @@ _Avoid_: downsampling, subsampling
 The species' mutation rate per site per generation, shared by every demographic analysis; never a rate per year.
 _Avoid_: substitution rate, mu per year
 
+**Robustness statistic (G)**:
+GONE2's per-generation power diagnostic G = n·√ϑ/Ne: below 10 an Ne estimate is unreliable, above 100 it is good.
+_Avoid_: confidence score, quality index
+
 **Tool family**:
 A group of tools sharing one conda environment (Python popgen, R popgen, command-line binaries).
 _Avoid_: env, dependency set
