@@ -36,3 +36,13 @@ pytest tests
 
 The local PCA tests need R with data.table and RSpectra, and network access
 once to install lostruct into `tests/.data/R` (untracked, reused afterwards).
+
+The ADMIXTURE tests use a stand-in binary (`tests/bin/fake_admixture`). To also
+run ADMIXTURE end to end with a real ADMIXTURE-compatible binary (ADMIXTURE 1.3,
+or OpenADMIXTURE.jl's `openadmixture` on Apple Silicon), name it in
+`MOIRA_ADMIXTURE`; with a Julia launcher, run `<binary> --help` once after each
+update first, so the parallel jobs do not each precompile the package:
+
+```
+MOIRA_ADMIXTURE=/opt/homebrew/bin/openadmixture pytest tests/test_admixture_real.py
+```
