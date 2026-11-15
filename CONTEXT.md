@@ -68,6 +68,18 @@ _Avoid_: artwork, composite figure
 A step that depends on an external web portal (DAVID, DIOPT, BioMart) and stays outside Snakemake; the pipeline only produces its input gene lists.
 _Avoid_: automated enrichment
 
+**Site frequency spectrum (SFS)**:
+The counts of polymorphic sites by number of copies of an allele within a population group, after projection; folded (minor allele) unless the raw VCF names an ancestral allele, then unfolded (derived allele).
+_Avoid_: allele frequency histogram, AFS
+
+**Projection**:
+Reducing every site of a population group to the same number of chromosomes, so that sites with missing genotypes keep their place in the site frequency spectrum.
+_Avoid_: downsampling, subsampling
+
+**Mutation rate**:
+The species' mutation rate per site per generation, shared by every demographic analysis; never a rate per year.
+_Avoid_: substitution rate, mu per year
+
 **Tool family**:
 A group of tools sharing one conda environment (Python popgen, R popgen, command-line binaries).
 _Avoid_: env, dependency set
