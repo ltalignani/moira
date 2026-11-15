@@ -41,7 +41,7 @@ The user-supplied configuration of one dataset: raw VCF files, sample metadata t
 _Avoid_: settings, parameters file
 
 **Optional module**:
-An analysis or step that is off unless the dataset config enables it and supplies its inputs (inversion karyotyping, selection annotation, gene-list export).
+An analysis or step that is off unless the dataset config enables it and supplies its inputs (inversion karyotyping, pong run alignment, selection annotation, gene-list export).
 _Avoid_: plugin, add-on
 
 **AI report**:
@@ -63,6 +63,10 @@ _Avoid_: ground truth, legacy result
 **Figure rule**:
 A rule that draws the standalone figures of one analysis; figures are never composited across analyses.
 _Avoid_: artwork, composite figure
+
+**Dashboard**:
+The single offline results page of a dataset run: run overview, input check, callable mask, then one section per enabled analysis (its figures, result tables, parameters used and divergences), which each analysis declares next to its outputs.
+_Avoid_: report (the AI report is a different thing), summary page
 
 **Manual stage**:
 A step that depends on an external web portal (DAVID, DIOPT, BioMart) and stays outside Snakemake; the pipeline only produces its input gene lists.

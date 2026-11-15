@@ -22,13 +22,11 @@ from pathlib import Path
 
 import yaml
 
-from .analyses import ANALYSES
+from .analyses import ANALYSES, CATEGORIES
 from .figures import read_colors
-from .inputcheck import chromosome_lengths
+from .inputcheck import read_fai
 from .tables import read_tsv
 
-CATEGORIES = [("structure", "Population structure"), ("diversity", "Diversity"),
-              ("demography", "Demographic history"), ("selection", "Selection")]
 LARGE_ROWS = 200  # tables above this many rows are previewed and linked
 PREVIEW_ROWS = 10
 MAX_IMAGE_WIDTH = 1600  # px; figures are saved at print resolution
@@ -99,8 +97,12 @@ document.querySelectorAll("input.filter").forEach(function (input) {
 """
 
 
+class Raw(str):
+    """A table cell that is already HTML (not escaped)."""
+
+
 def esc(x) -> str:
-    return html.escape(str(x), quote=True)
+    return x if isinstance(x, Raw) else html.escape(str(x), quote=True)
 
 
 class Page:
@@ -222,14 +224,14 @@ def _overview(page: Page, spec: dict, report: dict, colors: dict, envs: list[Pat
                filterable=False)
     page.add("<h3>Groups</h3>")
     sizes = report.get("groups", {})
-    page.add('<div class="table-wrap"><table class="data"><thead><tr><th>Group</th><th>Label</th>'
-             "<th>Samples</th><th>Colour</th></tr></thead><tbody>")
-    for g in spec["groups"]:
-        c = colors.get(g, {})
-        page.add(f"<tr><td>{esc(g)}</td><td>{esc(c.get('label', g))}</td><td>{esc(sizes.get(g, ''))}</td>"
-                 f'<td><span class="swatch" style="background:{esc(c.get("color", "#ffffff"))}"></span>'
-                 f"{esc(c.get('color', ''))}</td></tr>")
-    page.add("</tbody></table></div>")
+
+    def colour(c: dict) -> Raw:
+        return Raw(f'<span class="swatch" style="background:{esc(c.get("color", "#ffffff"))}"></span>'
+                   f"{esc(c.get('color', ''))}")
+
+    page.table(["Group", "Label", "Samples", "Colour"],
+               [[g, colors.get(g, {}).get("label", g), sizes.get(g, ""), colour(colors.get(g, {}))]
+                for g in spec["groups"]], filterable=False)
     contrasts = report.get("contrasts") or []
     page.add("<h3>Contrasts</h3><p>" + (esc(", ".join(" vs ".join(c) if isinstance(c, list) else str(c)
                                                        for c in contrasts)) or "none") + "</p>")
@@ -257,7 +259,7 @@ def _mask(page: Page, spec: dict) -> None:
                  "the callable mask in this run, so none was built.</p></section>")
         return
     chroms = spec["chromosomes"]
-    lengths = chromosome_lengths({"input": {"reference": spec["reference"]}})
+    lengths = read_fai(Path(spec["reference"]))
     subs = ["global"] + [f"groups/{g}" for g in spec["groups"]]
     callable_bp = callable_lengths(Path(spec["mask_dir"]), subs, chroms)
     total = sum(lengths[c] for c in chroms)
@@ -306,8 +308,8 @@ def build(spec: dict, report_json: Path, colors_tsv: Path, envs: list[Path], out
     _overview(page, spec, report, colors, envs)
     _input_check(page, report)
     _mask(page, spec)
-    for cat, cat_title in CATEGORIES:
-        entries = [e for e in spec["entries"] if ANALYSES.get(e["analysis"], {}).get("category") == cat]
+    for cat, cat_title in CATEGORIES.items():
+        entries = [e for e in spec["entries"] if ANALYSES[e["analysis"]]["category"] == cat]
         if not entries:
             continue
         page.add(f'<section class="category" id="cat-{cat}"><h2>{esc(cat_title)}</h2>')

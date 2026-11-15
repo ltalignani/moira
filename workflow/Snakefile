@@ -50,10 +50,11 @@ if config["dashboard"]:
     _fmts = moira_figures.fig_cfg(config)["formats"]
     if "png" not in _fmts:
         config.setdefault("figures", {})["formats"] = [*_fmts, "png"]
+        warn("figures.formats has no png: png is added, the dashboard embeds it (dashboard: false to avoid)")
 
 if config["input"]["vcf"].get("sites") == "variants" and not config["input"].get("external_mask"):
     warn("VCF holds variants only and input.external_mask is not set: callable length "
-                   "falls back to chromosome length (diversity statistics will be less trustworthy)")
+         "falls back to chromosome length (diversity statistics will be less trustworthy)")
 
 def cfg_json(*keys, analysis=None):
     """JSON of only the config entries a rule uses, so unrelated config edits do not
@@ -72,13 +73,31 @@ TARGETS = []
 DASHBOARD = []  # the dashboard sections the enabled analyses declare
 
 
+DIVERGENCES_REGISTER = Path(workflow.basedir).parent / "docs" / "divergences.md"
+
+
 def dashboard_entry(analysis, title, figures=(), tables=(), settings=None, divergences=(), notes=()):
     """Declare an analysis' dashboard section next to its outputs: its figure files
     (the PNG of each is embedded), its result tables, the parameters it used, the ids
-    of the divergences-register entries that concern it and free notes."""
+    of the divergences-register entries that concern it and free notes. A declaration
+    the dashboard could not show stops the workflow (rather than being dropped)."""
+    from moira.analyses import ANALYSES, CATEGORIES
+    from moira.dashboard import divergences as read_register
+
+    problems = []
+    if ANALYSES.get(analysis, {}).get("category") not in CATEGORIES:
+        problems.append(f"'{analysis}' has no analysis category in moira.analyses")
+    figures = [Path(f) for f in figures]
+    pngs = [f for f in figures if f.suffix == ".png"]
+    if config["dashboard"]:
+        problems += [f"figure {f.stem} has no png file" for f in figures if f.with_suffix(".png") not in pngs]
+    register = read_register(DIVERGENCES_REGISTER)
+    problems += [f"divergence '{d}' is not in {DIVERGENCES_REGISTER.name}" for d in divergences if d not in register]
+    if problems:
+        raise WorkflowError(f"dashboard entry of {analysis}: " + "; ".join(dict.fromkeys(problems)))
     DASHBOARD.append({
         "analysis": analysis, "title": title,
-        "figures": [str(f) for f in figures if str(f).endswith(".png")],
+        "figures": [str(f) for f in pngs],
         "tables": [str(t) for t in tables], "settings": settings or {},
         "divergences": list(divergences), "notes": list(notes)})
 

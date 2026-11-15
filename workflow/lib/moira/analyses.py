@@ -10,6 +10,10 @@ samples); absent = analysis does not use the mask.
 no result) or "warn" (run, with a warning). Absent = no minimum.
 """
 
+# Analysis categories (CONTEXT.md), in report order; "ai" and "control" are optional layers.
+CATEGORIES: dict[str, str] = {"structure": "Structure", "diversity": "Diversity", "demography": "Demography",
+                              "selection": "Selection", "ai": "AI report", "control": "Control"}
+
 # Analyses that have rules in the workflow so far; enabling any other only warns.
 IMPLEMENTED: set[str] = {"pca", "localpca", "admixture", "pi_theta_tajima", "fst", "doubletons", "roh", "ld_decay", "pong"}
 

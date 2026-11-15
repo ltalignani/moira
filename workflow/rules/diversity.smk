@@ -14,7 +14,7 @@ if enable_analysis("pi_theta_tajima", moira_ptt):
         _denominator = ("the length of region set '" + moira_ptt.ANALYSIS.settings(config)["region_set"] + "'"
                         if moira_ptt.ANALYSIS.settings(config).get("region_set") else "chromosome length")
         warn("pi_theta_tajima: no callable mask (params.pi_theta_tajima.use_mask is false); "
-                       f"windows are plain genomic windows and {_denominator} is the denominator")
+             f"windows are plain genomic windows and {_denominator} is the denominator")
     PTT_CHROMS = moira_ptt.ANALYSIS.chromosomes(config)
     PTT_GROUPS = list(GROUPS)
     PTT_FIGURES = figure_files(PTT_DIR / "figures", [f"pi_theta_tajima_{s}" for s in moira_ptt.STATS])
@@ -335,14 +335,14 @@ ROH_SAMPLES, ROH_CHROMS, ROH_FIGURES = [], [], []
 def roh_mem_mb(wildcards, attempt):
     """The HMM keeps per-base arrays: about 0.1 GB per Mb of the longest analysed
     chromosome (scikit-allel2 documents ~4 GB for 50 Mb), at least 4 GB."""
-    from moira.inputcheck import _read_fai
-    longest = max((_read_fai(Path(config["input"]["reference"]))[c] for c in ROH_CHROMS), default=0)
+    from moira.inputcheck import read_fai
+    longest = max((read_fai(Path(config["input"]["reference"]))[c] for c in ROH_CHROMS), default=0)
     return max(4000, int(longest / 1e6 * 100)) * attempt
 
 if enable_analysis("roh", moira_roh):
     if not ROH_MASKED:
         warn("roh: no callable mask (params.roh.use_mask is false); every base counts as "
-                       "callable and chromosome length is the FROH denominator")
+             "callable and chromosome length is the FROH denominator")
     ROH_SAMPLES = sorted(GROUP_OF)
     ROH_CHROMS = moira_roh.ANALYSIS.chromosomes(config)
     ROH_FIGURES = figure_files(ROH_DIR / "figures", ["roh_froh"])

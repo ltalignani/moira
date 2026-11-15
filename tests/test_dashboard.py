@@ -1,5 +1,6 @@
 """The results dashboard observed through the workflow on the synthetic dataset:
 one self-contained HTML page per dataset."""
+import html
 import re
 from html.parser import HTMLParser
 from pathlib import Path
@@ -73,10 +74,10 @@ def dash(run_snakemake, synthetic, tmp_path_factory):
     cfg, p = make_cfg(tmp_path_factory.mktemp("dashboard"), synthetic)
     res = run_snakemake(p)
     assert res.returncode == 0, res.stdout + res.stderr
-    html = (results(cfg) / "dashboard.html").read_text()
+    page_html = (results(cfg) / "dashboard.html").read_text()
     parsed = Sections()
-    parsed.feed(html)
-    return cfg, p, html, parsed
+    parsed.feed(page_html)
+    return cfg, p, page_html, parsed
 
 
 def test_one_section_per_enabled_analysis(dash):
@@ -112,34 +113,45 @@ def test_parameters_used_are_shown(dash):
 
 
 def test_the_page_makes_no_network_request(dash):
-    _cfg, _p, html, parsed = dash
+    _cfg, _p, page_html, parsed = dash
     for key, value in parsed.attrs_seen:
         if key in ("src", "href", "action", "srcset"):
             assert not re.match(r"\s*(https?:)?//", value), (key, value)
-    assert "@import" not in html
-    assert not re.search(r"url\(\s*['\"]?(https?:)?//", html)
-    assert not re.search(r"<script[^>]+src=", html)
-    assert not re.search(r"<link[^>]+href=", html)
+    assert "@import" not in page_html
+    assert not re.search(r"url\(\s*['\"]?(https?:)?//", page_html)
+    assert not re.search(r"<script[^>]+src=", page_html)
+    assert not re.search(r"<link[^>]+href=", page_html)
 
 
 def test_run_overview(dash):
-    cfg, _p, html, _parsed = dash
-    assert cfg["dataset"]["name"] in html
-    assert str(cfg["seed"]) in html
+    cfg, _p, page_html, _parsed = dash
+    assert cfg["dataset"]["name"] in page_html
+    assert str(cfg["seed"]) in page_html
     for g in ("popA", "popB", "popC"):
-        assert g in html
-    assert "Callable" in html
+        assert g in page_html
+    assert "Callable" in page_html
 
 
-def test_absent_optional_sources_are_left_out_and_present_ones_shown(dash, run_snakemake):
-    cfg, p, html, _parsed = dash
-    assert 'id="validation"' not in html
+def test_an_absent_optional_source_is_left_out(dash):
+    _cfg, _p, page_html, _parsed = dash
+    assert 'id="validation"' not in page_html
+
+
+def test_an_optional_source_that_appears_rebuilds_the_page(run_snakemake, synthetic, tmp_path):
+    """Also: warnings emitted anywhere while the workflow is read reach the page
+    (an enabled analysis without rules is warned about after every rule file)."""
+    cfg, p = make_cfg(tmp_path, synthetic, analyses=["pca", "h12"])
+    assert run_snakemake(p).returncode == 0
+    page = results(cfg) / "dashboard.html"
+    warnings = html.unescape(page.read_text().split('id="warnings"', 1)[1])
+    assert "analysis 'h12' is enabled but has no rule yet" in warnings
+    assert "figures.formats has no png" in warnings
     report = results(cfg) / "validation" / "report.tsv"
     report.parent.mkdir(parents=True, exist_ok=True)
     report.write_text("analysis\tclass\tstatus\tmax_difference\tdetail\npca\tA\tpassed\t0.001\tok\n")
-    res = run_snakemake(p, "--forcerun", "dashboard")
+    res = run_snakemake(p)  # no forced rerun: the new input triggers it
     assert res.returncode == 0, res.stdout + res.stderr
-    assert 'id="validation"' in (results(cfg) / "dashboard.html").read_text()
+    assert 'id="validation"' in page.read_text()
 
 
 def test_dashboard_can_be_switched_off(run_snakemake, synthetic, tmp_path):

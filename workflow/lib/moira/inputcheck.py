@@ -32,7 +32,7 @@ def _run(cmd: list[str]) -> str:
     return res.stdout
 
 
-def _read_fai(path: Path) -> dict[str, int]:
+def read_fai(path: Path) -> dict[str, int]:
     fai = Path(str(path) + ".fai")
     if not fai.is_file():
         raise ConfigError(f"reference index not found: {fai} (run samtools faidx)")
@@ -41,7 +41,7 @@ def _read_fai(path: Path) -> dict[str, int]:
 
 def chromosome_lengths(cfg: dict) -> dict[str, int]:
     """Length of every reference sequence, from the reference's .fai index."""
-    return _read_fai(Path(cfg["input"]["reference"]))
+    return read_fai(Path(cfg["input"]["reference"]))
 
 
 def _header_contigs(vcf: Path) -> dict[str, int | None]:
@@ -167,7 +167,7 @@ def check(cfg: dict) -> tuple[dict, list[str], list[tuple[str, str, str]]]:
         _verify_checksums(Path(vcf_cfg["checksums"]), files, errors)
 
     # contigs against the reference index
-    fai = _read_fai(Path(cfg["input"]["reference"]))
+    fai = read_fai(Path(cfg["input"]["reference"]))
     present: dict[str, Path] = {}
     for f in files:
         header = _header_contigs(f)

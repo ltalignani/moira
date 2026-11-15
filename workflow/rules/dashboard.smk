@@ -11,7 +11,9 @@ DASHBOARD_HTML = RESULTS / "dashboard.html"
 DASHBOARD_MASKS = any(_ANALYSES[a].get("mask_scope") and use_mask(config, a)
                       for a in config["analyses"] if a in _IMPLEMENTED)
 DASHBOARD_ENVS = sorted((Path(workflow.basedir) / "envs").glob("*.yaml"))
-# optional sources: shown when the file exists at build time, never required
+# Optional sources, shown when their file exists. They are never required; one
+# that exists when the workflow starts is an input, so the page is rebuilt when
+# it appears or changes. Later sources (benchmark summary, AI drafts) add theirs.
 DASHBOARD_OPTIONAL = [{"id": "validation", "title": "Validation report", "table": str(VAL_DIR / "report.tsv")}]
 
 
@@ -41,7 +43,7 @@ def dashboard_spec():
         "entries": DASHBOARD,
         "optional": DASHBOARD_OPTIONAL,
         "warnings": RUN_WARNINGS,
-        "divergences": str(Path(workflow.basedir).parent / "docs" / "divergences.md"),
+        "divergences": str(DIVERGENCES_REGISTER),
     }, sort_keys=True)
 
 
@@ -58,10 +60,12 @@ rule dashboard:
         envs=DASHBOARD_ENVS,
         figures=[f for e in DASHBOARD for f in e["figures"]],
         tables=[t for e in DASHBOARD for t in e["tables"]],
+        optional=[s["table"] for s in DASHBOARD_OPTIONAL if Path(s["table"]).is_file()],
     output:
         DASHBOARD_HTML,
     params:
-        spec=dashboard_spec(),
+        # evaluated once the whole workflow is read, so warnings emitted after this file count
+        spec=lambda wildcards: dashboard_spec(),
         script=Path(workflow.basedir) / "scripts" / "dashboard.py",
     log:
         RESULTS / "logs" / "dashboard.log",
