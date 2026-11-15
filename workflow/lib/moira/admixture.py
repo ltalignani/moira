@@ -32,6 +32,29 @@ DEFAULTS = {"profile": "admixture", "subsets": 10, "subset_size": 100_000, "repl
 ANALYSIS = params.Analysis("admixture", DEFAULTS)
 
 
+# ---- run layout (one directory per subset, K and replicate) -----------------------------------
+def run_dir(rundir: Path, subset, k, replicate) -> Path:
+    return Path(rundir) / f"F{subset}" / f"K{k}" / f"r{replicate}"
+
+
+def native_q(rundir: Path, subset, k, replicate) -> Path:
+    """The Q matrix as ADMIXTURE writes it (named after the subset's plink set)."""
+    return run_dir(rundir, subset, k, replicate) / f"F{subset}.{k}.Q"
+
+
+def source_label(subset, replicate) -> str:
+    """The `source` column of a Q table: the best replicate it comes from."""
+    return f"F{subset}_r{replicate}"
+
+
+def parse_source(label: str) -> tuple[str, str]:
+    """(subset, replicate) of a `source` label."""
+    m = re.fullmatch(r"F(\d+)_r(\d+)", label)
+    if m is None:
+        raise ValueError(f"not an ADMIXTURE run label: {label!r}")
+    return m.group(1), m.group(2)
+
+
 
 def validate(cfg: dict) -> None:
     s = ANALYSIS.settings(cfg)
@@ -142,7 +165,7 @@ def gather(cfg: dict, rundir: Path, samples_tsv: Path, outdir: Path) -> None:
     all_runs = runs(cfg)
     rows = []
     for f, k, r in all_runs:
-        st = json.loads((rundir / f"F{f}" / f"K{k}" / f"r{r}" / "status.json").read_text())
+        st = json.loads((run_dir(rundir, f, k, r) / "status.json").read_text())
         rows.append({"subset": f, "K": k, "replicate": r, **st})
     ok = [x for x in rows if x["status"] == "ok"]
     outdir.mkdir(parents=True, exist_ok=True)
@@ -163,7 +186,7 @@ def gather(cfg: dict, rundir: Path, samples_tsv: Path, outdir: Path) -> None:
             out.write_text("code\tgroup\tsource\n")
             continue
         best = min(cand, key=lambda x: (x["cv_error"], x["subset"], x["replicate"]))
-        q = rundir / f"F{best['subset']}" / f"K{k}" / f"r{best['replicate']}" / "run.Q.tsv"
+        q = run_dir(rundir, best["subset"], k, best["replicate"]) / "run.Q.tsv"
         with open(q, newline="") as fh:
             qrows = list(csv.DictReader(fh, delimiter="\t"))
         clusters = [f"Q{i}" for i in range(1, k + 1)]
@@ -171,7 +194,7 @@ def gather(cfg: dict, rundir: Path, samples_tsv: Path, outdir: Path) -> None:
             fh.write("\t".join(["code", "group", *clusters, "source"]) + "\n")
             for r in qrows:
                 fh.write("\t".join([r["code"], group_of[r["code"]], *(r[c] for c in clusters),
-                                    f"F{best['subset']}_r{best['replicate']}"]) + "\n")
+                                    source_label(best["subset"], best["replicate"])]) + "\n")
 
 
 # ---- figures ----------------------------------------------------------------------------------
@@ -226,11 +249,7 @@ def main(argv=None) -> int:
     pf.add_argument("--colors", required=True, type=Path)
     pf.add_argument("--figdir", required=True, type=Path)
     a = ap.parse_args(argv)
-    if a.cmd == "pong-prepare":
-        from .pong import prepare as pong_prepare
-        pong_prepare(a.cv, a.rundir, a.samples, a.colors, a.outdir)
-        return 0
-    cfg = json.loads(a.config_json)
+    cfg = json.loads(a.config_json) if "config_json" in vars(a) else None
     if a.cmd == "prepare":
         prepare(cfg, a.bcfs, a.prefix)
     elif a.cmd == "subset":
@@ -240,6 +259,9 @@ def main(argv=None) -> int:
         return run(a.binary, a.bed, a.k, seed, a.threads, a.outdir, a.attempt >= a.max_attempts)
     elif a.cmd == "gather":
         gather(cfg, a.rundir, a.samples, a.outdir)
+    elif a.cmd == "pong-prepare":
+        from .pong import prepare as pong_prepare
+        pong_prepare(a.cv, a.rundir, a.samples, a.colors, a.outdir)
     elif a.cmd == "pong-align":
         from .pong import alignment_table
         alignment_table(cfg, a.outdir, a.pong_dir, a.out)

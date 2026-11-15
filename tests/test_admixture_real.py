@@ -8,7 +8,7 @@ from collections import Counter
 
 import pytest
 
-from admixture_support import adm_dir, make_cfg, n_runs, pong_bin_dir, table
+from admixture_support import adm_dir, make_cfg, n_runs, run_with_pong, table
 
 BINARY = shutil.which(os.environ.get("MOIRA_ADMIXTURE", ""))
 pytestmark = pytest.mark.skipif(BINARY is None,
@@ -21,10 +21,7 @@ SEED = 5
 def run_workflow(run_snakemake, synthetic, tmp_path):
     tools = {"admixture": BINARY, "check_timeout_s": 120}  # Julia start-up is slow
     cfg, config_path = make_cfg(tmp_path, synthetic, PARAMS, seed=SEED, tools=tools)
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setenv("PATH", f"{pong_bin_dir()}{os.pathsep}{os.environ['PATH']}")
-        res = run_snakemake(config_path)
-    assert res.returncode == 0, res.stdout + res.stderr
+    run_with_pong(run_snakemake, config_path)
     return cfg
 
 
@@ -75,6 +72,7 @@ def test_same_seed_gives_identical_results(real, run_snakemake, synthetic, tmp_p
     """Byte equality holds for openADMIXTURE and ADMIXTURE 1.3, both seeded by -s,
     even multithreaded."""
     again = run_workflow(run_snakemake, synthetic, tmp_path)
-    names = ["admixture_cv.tsv", "admixture_pong_alignment.tsv", *(f"admixture_Q_K{k}.tsv" for k in range(PARAMS["k_min"], PARAMS["k_max"] + 1))]
+    ks = range(PARAMS["k_min"], PARAMS["k_max"] + 1)
+    names = ["admixture_cv.tsv", "admixture_pong_alignment.tsv", *(f"admixture_Q_K{k}.tsv" for k in ks)]
     for name in names:
         assert (adm_dir(again) / name).read_bytes() == (adm_dir(real) / name).read_bytes(), name

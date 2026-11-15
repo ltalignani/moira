@@ -1,10 +1,8 @@
 """The optional pong module observed through the workflow, with the stand-in
 ADMIXTURE binary; `pong` comes first on the PATH from tests/.data/pong."""
-import os
-
 import pytest
 
-from admixture_support import adm_dir, make_cfg, n_runs, pong_bin_dir, table
+from admixture_support import adm_dir, make_cfg, n_runs, run_with_pong, table
 
 PARAMS = {"subsets": 2, "subset_size": 200, "replicates": 2, "k_min": 1, "k_max": 3}
 
@@ -12,10 +10,7 @@ PARAMS = {"subsets": 2, "subset_size": 200, "replicates": 2, "k_min": 1, "k_max"
 @pytest.fixture(scope="module")
 def with_pong(run_snakemake, synthetic, tmp_path_factory):
     cfg, config_path = make_cfg(tmp_path_factory.mktemp("pong"), synthetic, {**PARAMS, "pong": True})
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setenv("PATH", f"{pong_bin_dir()}{os.pathsep}{os.environ['PATH']}")
-        res = run_snakemake(config_path)
-    assert res.returncode == 0, res.stdout + res.stderr
+    run_with_pong(run_snakemake, config_path)
     return cfg
 
 

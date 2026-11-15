@@ -1,28 +1,46 @@
 """Helpers shared by the ADMIXTURE tests: a workflow config on the synthetic
 dataset with ADMIXTURE alone, and the location of its outputs."""
+import os
 import subprocess
 import sys
 from pathlib import Path
 
+import pytest
 import yaml
 
 from moira.tables import read_tsv
 
 FAKE = Path(__file__).resolve().parent / "bin" / "fake_admixture"
-# pong needs numpy < 2: it runs from its own virtual environment, built once
-# (network access the first time; untracked), as the workflow's pong conda env would
+PONG_ENV = Path(__file__).resolve().parent.parent / "workflow" / "envs" / "pong.yaml"
 PONG_VENV = Path(__file__).resolve().parent / ".data" / "pong"
-PONG_PINS = ["pong==1.5", "numpy==1.26.4", "networkx==2.8.8", "munkres==1.1.4", "tornado==6.5.2"]
+
+
+def pong_pins() -> list[str]:
+    """The workflow's pong environment as pip requirements (conda `=` pins become `==`)."""
+    deps = yaml.safe_load(PONG_ENV.read_text())["dependencies"]
+    conda = [d.replace("=", "==") for d in deps if isinstance(d, str) and "=" in d and not d.startswith("python=")]
+    pip = [x for d in deps if isinstance(d, dict) for x in d["pip"]]
+    return conda + pip
 
 
 def pong_bin_dir() -> Path:
-    """Directory holding the `pong` command, to put first on the PATH."""
+    """Directory holding the `pong` command. pong needs numpy < 2, so the tests run it
+    from a virtual environment with the workflow env's pins, built once into
+    tests/.data/pong (network access the first time; untracked)."""
     exe = PONG_VENV / "bin" / "pong"
     if not exe.exists():
         subprocess.run([sys.executable, "-m", "venv", str(PONG_VENV)], check=True)
-        subprocess.run([str(PONG_VENV / "bin" / "python"), "-m", "pip", "install", "-q", *PONG_PINS],
+        subprocess.run([str(PONG_VENV / "bin" / "python"), "-m", "pip", "install", "-q", *pong_pins()],
                        check=True)
     return exe.parent
+
+
+def run_with_pong(run_snakemake, config_path):
+    """Run the workflow with `pong` first on the PATH; it must succeed."""
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setenv("PATH", f"{pong_bin_dir()}{os.pathsep}{os.environ['PATH']}")
+        res = run_snakemake(config_path)
+    assert res.returncode == 0, res.stdout + res.stderr
 
 
 def n_runs(params: dict) -> int:

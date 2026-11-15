@@ -284,7 +284,7 @@ rule structure_admixture_run:
         script=ADM_SCRIPT,
         binary=(config.get("tools") or {}).get("admixture", ""),
         bed=lambda wc: ADM_WORK / "subsets" / f"F{wc.subset}.bed",
-        outdir=lambda wc: ADM_DIR / "runs" / f"F{wc.subset}" / f"K{wc.k}" / f"r{wc.replicate}",
+        outdir=lambda wc: moira_admixture.run_dir(ADM_DIR / "runs", wc.subset, wc.k, wc.replicate),
         max_attempts=ADM_RETRIES + 1,
     wildcard_constraints:
         subset=r"\d+",
@@ -310,7 +310,7 @@ rule structure_admixture_run:
 
 rule structure_admixture_gather:
     input:
-        runs=[ADM_DIR / "runs" / f"F{f}" / f"K{k}" / f"r{r}" / "status.json" for f, k, r in ADM_RUNS],
+        runs=[moira_admixture.run_dir(ADM_DIR / "runs", f, k, r) / "status.json" for f, k, r in ADM_RUNS],
         samples=CHECK_DIR / "samples.tsv",
     output:
         cv=ADM_DIR / "admixture_cv.tsv",

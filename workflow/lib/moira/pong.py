@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from .admixture import ANALYSIS
+from .admixture import ANALYSIS, native_q, parse_source, run_dir, source_label
 from .figures import read_colors
 from .mask import read_samples
 from .tables import read_tsv, write_tsv
@@ -25,7 +25,8 @@ PER_K = "best_alignment_per_K.txt"
 
 
 def run_id(subset, k, replicate) -> str:
-    return f"K{k}_F{subset}_r{replicate}"
+    """pong's name for a run."""
+    return f"K{k}_{source_label(subset, replicate)}"
 
 
 def _run_row(line: str) -> tuple[str, list[int]]:
@@ -74,12 +75,14 @@ def prepare(cv_tsv: Path, rundir: Path, samples_tsv: Path, colors_tsv: Path, out
     (in the Q row order, i.e. the .fam order) and the group order and labels."""
     outdir.mkdir(parents=True, exist_ok=True)
     ok = [r for r in read_tsv(cv_tsv) if r["status"] == "ok"]
+    if not ok:
+        raise SystemExit(f"pong: no successful ADMIXTURE run to align (see {cv_tsv})")
     with open(outdir / "filemap.txt", "w") as fh:
         for r in sorted(ok, key=lambda r: (int(r["K"]), int(r["subset"]), int(r["replicate"]))):
-            q = rundir / f"F{r['subset']}" / f"K{r['K']}" / f"r{r['replicate']}" / f"F{r['subset']}.{r['K']}.Q"
+            q = native_q(rundir, r["subset"], r["K"], r["replicate"])
             fh.write(f"{run_id(r['subset'], r['K'], r['replicate'])}\t{r['K']}\t{q.resolve()}\n")
     first = ok[0]
-    qtsv = rundir / f"F{first['subset']}" / f"K{first['K']}" / f"r{first['replicate']}" / "run.Q.tsv"
+    qtsv = run_dir(rundir, first["subset"], first["K"], first["replicate"]) / "run.Q.tsv"
     group_of = {c: g for _v, c, g in read_samples(samples_tsv)}
     codes = [r["code"] for r in read_tsv(qtsv)]
     (outdir / "ind2pop.txt").write_text("".join(f"{group_of[c]}\n" for c in codes))
@@ -96,7 +99,7 @@ def alignment_table(cfg: dict, adm_dir: Path, pong_dir: Path, out: Path) -> None
     for k in range(s["k_min"], s["k_max"] + 1):
         q = read_tsv(adm_dir / f"admixture_Q_K{k}.tsv")
         if q:
-            subset, replicate = re.fullmatch(r"F(\d+)_r(\d+)", q[0]["source"]).groups()
+            subset, replicate = parse_source(q[0]["source"])
             best[k] = run_id(subset, k, replicate)
     slots = cluster_slots(pong_dir, best)
     write_tsv(out, ["K", "run", "cluster", "slot"],
