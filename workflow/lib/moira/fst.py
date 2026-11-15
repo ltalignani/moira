@@ -105,8 +105,7 @@ def gather(parts: list[Path], groups: list[str], outdir: Path) -> None:
     for key, name in (("fst", "fst.tsv"), ("se", "fst_se.tsv"), ("z", "fst_zscore.tsv")):
         with open(outdir / name, "w") as fh:
             fh.write("\t".join(["group", *groups]) + "\n")
-            for a in groups:
-                fh.write("\t".join([a, *("" if a == b else by[(a, b)][key] for b in groups)]) + "\n")
+            fh.writelines("\t".join([a, *("" if a == b else by[(a, b)][key] for b in groups)]) + "\n" for a in groups)
 
 
 def main(argv=None) -> int:

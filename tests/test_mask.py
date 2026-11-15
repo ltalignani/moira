@@ -45,7 +45,7 @@ def test_masks_match_simulated_callable_sites(mask_run, synthetic, mask):
 def test_mask_filters_a_vcf(mask_run, synthetic):
     bed = mask_file(mask_run, "global", "chr1")
     res = subprocess.run(["bcftools", "view", "-H", "-T", str(bed), "-r", "chr1", str(synthetic["vcf"])],
-                         capture_output=True, text=True)
+                         capture_output=True, text=True, check=False)
     assert res.returncode == 0
     assert len(res.stdout.splitlines()) == truth_array(synthetic["uncallable_truth"], "chr1", 100_000).sum()
 
@@ -80,8 +80,7 @@ def test_external_mask_is_intersected(run_snakemake, synthetic, tmp_path):
 
 
 def test_variants_only_vcf_without_external_mask_warns_and_uses_chromosome_length(run_snakemake, tmp_path):
-    from test_input_check import report_path
-    cfg, d = make_dataset(tmp_path, contig_len=1000)
+    cfg, _d = make_dataset(tmp_path, contig_len=1000)
     cfg["input"]["vcf"]["sites"] = "variants"
     p = tmp_path / "cfg.yaml"
     p.write_text(yaml.safe_dump(cfg))

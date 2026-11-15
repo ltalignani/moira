@@ -1,6 +1,5 @@
 """Config acceptance/rejection observed through the workflow seam (dry run)."""
 import copy
-import os
 import stat
 from pathlib import Path
 

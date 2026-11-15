@@ -96,7 +96,7 @@ def test_region_set_restricts_the_variants(run_snakemake, synthetic, tmp_path):
 
 
 def test_unknown_region_set_fails_early(run_snakemake, synthetic, tmp_path):
-    cfg, p = make_cfg(tmp_path, synthetic, params={"pca": {"region_set": "nope"}})
+    _cfg, p = make_cfg(tmp_path, synthetic, params={"pca": {"region_set": "nope"}})
     res = run_snakemake(p, "-n")
     assert res.returncode != 0 and "nope" in res.stdout + res.stderr
 
@@ -107,6 +107,6 @@ def test_shape_by_column_changes_markers_not_colours(run_snakemake, synthetic, t
     p.write_text(yaml.safe_dump(cfg))
     res = run_snakemake(p, str(pca_dir(cfg) / "figures" / "pca_pc1_pc2.csv"))
     assert res.returncode == 0, res.stdout + res.stderr
-    rows = list(csv.DictReader(open(pca_dir(cfg) / "figures" / "pca_pc1_pc2.csv")))
+    rows = list(csv.DictReader((pca_dir(cfg) / "figures" / "pca_pc1_pc2.csv").read_text().splitlines()))
     assert {r["marker"] for r in rows} == {"o", "s"}  # two sexes -> two markers
     assert len({r["color"] for r in rows}) == 3       # three groups -> three colours

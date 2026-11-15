@@ -1,7 +1,6 @@
 """Hudson Fst with block-jackknife standard errors, observed through the
 workflow on the synthetic dataset, against an independent computation from the
 raw VCF and against the simulated demography."""
-import csv
 import gzip
 import math
 from pathlib import Path
@@ -9,6 +8,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 import yaml
+
+from moira.tables import read_tsv
 
 BLOCK = 50
 GROUPS = ("popA", "popB", "popC")
@@ -32,7 +33,7 @@ def fst_dir(cfg):
 
 
 def matrix(path):
-    rows = list(csv.DictReader(open(path), delimiter="\t"))
+    rows = list(read_tsv(path))
     return {r["group"]: {k: v for k, v in r.items() if k != "group"} for r in rows}
 
 
@@ -56,7 +57,7 @@ def callable_positions(bed_gz):
 
 def biallelic_counts(synthetic, cfg):
     """Per group, alternate and total allele counts at callable biallelic SNPs (all chromosomes)."""
-    meta = {r["code"]: r["population"] for r in csv.DictReader(open(synthetic["metadata"]), delimiter="\t")}
+    meta = {r["code"]: r["population"] for r in read_tsv(synthetic["metadata"])}
     mask_dir = Path(cfg["paths"]["results"]) / cfg["dataset"]["name"] / "prep" / "mask" / "global"
     ok = {c: callable_positions(mask_dir / f"{c}.callable.bed.gz") for c in ("chr1", "chr2", "chr3")}
     counts = {g: [] for g in GROUPS}
@@ -136,7 +137,7 @@ def test_standard_errors_are_estimated_not_constant(fst):
 
 
 def test_pairs_table_and_heatmap(fst):
-    pairs = list(csv.DictReader(open(fst_dir(fst) / "fst_pairs.tsv"), delimiter="\t"))
+    pairs = list(read_tsv(fst_dir(fst) / "fst_pairs.tsv"))
     assert {(r["group1"], r["group2"]) for r in pairs} == {("popA", "popB"), ("popA", "popC"), ("popB", "popC")}
     assert all(int(r["n_variants"]) > 0 and int(r["n_blocks"]) > 1 for r in pairs)
     for ext in ("png", "csv"):

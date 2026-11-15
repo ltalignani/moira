@@ -3,7 +3,14 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ..figures import MARKERS, assign_colors, new_figure, read_colors, save_figure, set_title
+from ..figures import (
+    MARKERS,
+    assign_colors,
+    new_figure,
+    read_colors,
+    save_figure,
+    set_title,
+)
 from ..tables import read_tsv
 
 

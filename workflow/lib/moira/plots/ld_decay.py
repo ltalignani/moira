@@ -6,7 +6,6 @@ from pathlib import Path
 from ..figures import new_figure, read_colors, save_figure, set_title
 from ..tables import read_tsv
 
-
 LINESTYLES = ["-", "--", ":", "-."]
 
 

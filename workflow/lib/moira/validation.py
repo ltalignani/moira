@@ -122,7 +122,7 @@ def compare_statistical(moira: Path, ref: Path, key: str = "code", min_correlati
     al = _aligned(moira, ref, key, columns)
     if isinstance(al, dict):
         return {**al, "status": "warn"}
-    _k, cols, A, B = al
+    _k, _cols, A, B = al
     corr = _correlations(A, B)
     return {"status": "pass" if min(corr) >= min_correlation else "warn",
             "max_difference": _max_relative(A, B),
@@ -183,7 +183,7 @@ def run_manifest(manifest: Path, results: Path, register: Path, enabled: list[st
         spec = yaml.safe_load(Path(manifest).read_text()) or {}
         entries = spec.get("references") or []
         if not isinstance(entries, list):
-            raise ValueError("'references' must be a list")
+            raise ValueError("'references' must be a list")  # noqa: TRY004 - reported as a manifest error row
     except (OSError, yaml.YAMLError, ValueError, AttributeError) as exc:
         return [{"analysis": "manifest", "class": "-", "status": "error", "max_difference": "",
                  "detail": f"cannot read manifest {manifest}: {exc}"}]
@@ -195,7 +195,7 @@ def run_manifest(manifest: Path, results: Path, register: Path, enabled: list[st
             continue
         try:
             rows.append(_run_entry(e, base, Path(results), known, enabled))
-        except Exception as exc:  # a broken entry must not hide the others
+        except Exception as exc:  # noqa: BLE001 - a broken entry must not hide the others
             rows.append(_error(e, f"{type(exc).__name__}: {exc}"))
     return rows
 
@@ -205,8 +205,7 @@ def write_report(rows: list[dict], outdir: Path) -> None:
     cols = ["analysis", "class", "status", "max_difference", "detail"]
     with open(outdir / "report.tsv", "w") as fh:
         fh.write("\t".join(cols) + "\n")
-        for r in rows:
-            fh.write("\t".join(str(r.get(c, "")) for c in cols) + "\n")
+        fh.writelines("\t".join(str(r.get(c, "")) for c in cols) + "\n" for r in rows)
 
 
 def main(argv=None) -> int:

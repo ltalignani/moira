@@ -125,7 +125,7 @@ def test_gathered_table_keeps_every_axis_when_chromosomes_differ(tmp_path):
 
 
 def test_rerun_does_not_reinstall_lostruct(lpca, run_snakemake):
-    _cfg, p, d = lpca
+    _cfg, p, _d = lpca
     res = run_snakemake(p, "--forcerun", "structure_localpca_run")
     assert res.returncode == 0, res.stdout + res.stderr
     assert "structure_localpca_install" not in res.stdout + res.stderr

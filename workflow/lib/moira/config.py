@@ -13,7 +13,7 @@ from jsonschema import Draft7Validator
 from .analyses import ANALYSES
 
 SCHEMA_PATH = Path(__file__).resolve().parents[2] / "schemas" / "config.schema.yaml"
-SECRET_KEY = re.compile(r"(api[_-]?key|secret|token|password)", re.I)
+SECRET_KEY = re.compile(r"(api[_-]?key|secret|token|password)", re.IGNORECASE)
 SECRET_VALUE = re.compile(r"^sk-[A-Za-z0-9_-]{8,}")
 
 
@@ -118,7 +118,8 @@ def check_tools(cfg: dict) -> list[str]:
             errors.append(f"tools.{tool}: binary not found at {path}")
             continue
         try:
-            subprocess.run([str(path)], capture_output=True, timeout=timeout, stdin=subprocess.DEVNULL)
+            subprocess.run([str(path)], capture_output=True, timeout=timeout, stdin=subprocess.DEVNULL,
+                           check=False)  # any exit status: the binary only has to respond
         except subprocess.TimeoutExpired:
             errors.append(f"tools.{tool}: binary at {path} did not respond within {timeout} s")
         except OSError as exc:

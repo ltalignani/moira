@@ -16,8 +16,8 @@ from pathlib import Path
 import numpy as np
 
 from . import params
-from .inputcheck import chromosome_lengths
 from .genotypes import region_mask
+from .inputcheck import chromosome_lengths
 from .mask import load_bool_array
 from .tables import concat_tsv
 

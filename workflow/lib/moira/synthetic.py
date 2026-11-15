@@ -53,7 +53,6 @@ def _chrom_records(ts, chrom: str, length: int, rng: np.random.Generator,
                    n_samples: int, ref_seq: np.ndarray, bad_out: np.ndarray):
     """Yield VCF lines (all sites) for one chromosome; fill ref_seq and flag
     the simulated uncallable sites in bad_out."""
-    n_hap = 2 * n_samples
     # low-coverage / poorly called intervals (callable-mask material)
     bad = np.zeros(length, dtype=bool)
     for _ in range(max(1, length // 50_000)):
@@ -107,8 +106,7 @@ def generate(out: Path, seed: int = 1, chrom_length: int = 5_000_000) -> dict[st
     truth_lines: list[str] = []
     with open(vcf_plain, "w") as vcf, open(fasta, "w") as fa:
         vcf.write("##fileformat=VCFv4.2\n")
-        for c in CHROMS:
-            vcf.write(f"##contig=<ID={c},length={chrom_length}>\n")
+        vcf.writelines(f"##contig=<ID={c},length={chrom_length}>\n" for c in CHROMS)
         vcf.write('##FILTER=<ID=PASS,Description="All filters passed">\n'
                   '##FILTER=<ID=LowQual,Description="Low quality">\n'
                   '##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">\n'
@@ -119,13 +117,11 @@ def generate(out: Path, seed: int = 1, chrom_length: int = 5_000_000) -> dict[st
             ref_seq = np.zeros(chrom_length, dtype="int8")
             rng = np.random.default_rng(seeds[2 * k] + 17)
             bad = np.zeros(chrom_length, dtype=bool)
-            for line in _chrom_records(ts, chrom, chrom_length, rng, n_samples, ref_seq, bad):
-                vcf.write(line + "\n")
+            vcf.writelines(line + "\n" for line in _chrom_records(ts, chrom, chrom_length, rng, n_samples, ref_seq, bad))
             truth_lines.extend(_bed_lines(chrom, bad))
             fa.write(f">{chrom}\n")
             seq = "".join(BASES[ref_seq])
-            for s in range(0, chrom_length, 60):
-                fa.write(seq[s:s + 60] + "\n")
+            fa.writelines(seq[s:s + 60] + "\n" for s in range(0, chrom_length, 60))
     # known simulated uncallable sites (BED, 0-based half-open), for tests
     (out / "uncallable_truth.bed").write_text("".join(truth_lines))
     # fasta index (60 bases per line)
@@ -145,8 +141,7 @@ def generate(out: Path, seed: int = 1, chrom_length: int = 5_000_000) -> dict[st
     meta = out / "samples.meta.txt"
     with open(meta, "w") as fh:
         fh.write("code\tpopulation\tsex\n")
-        for i, name in enumerate(names):
-            fh.write(f"{name}\t{POPS[i // SAMPLES_PER_POP]}\t{'F' if i % 2 else 'M'}\n")
+        fh.writelines(f"{name}\t{POPS[i // SAMPLES_PER_POP]}\t{'F' if i % 2 else 'M'}\n" for i, name in enumerate(names))
 
     config = out / "dataset.yaml"
     config.write_text(yaml.safe_dump(_dataset_config(out, vcf_gz, fasta, meta, chrom_length), sort_keys=False))

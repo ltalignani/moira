@@ -60,8 +60,7 @@ def write_colors(cfg: dict, groups, out: Path) -> None:
     out.parent.mkdir(parents=True, exist_ok=True)
     with open(out, "w") as fh:
         fh.write("group\tcolor\tmarker\tlabel\n")
-        for g in sorted(groups):
-            fh.write(f"{g}\t{m[g]['color']}\t{m[g]['marker']}\t{labels.get(g, g)}\n")
+        fh.writelines(f"{g}\t{m[g]['color']}\t{m[g]['marker']}\t{labels.get(g, g)}\n" for g in sorted(groups))
 
 
 def read_colors(path: Path) -> dict[str, dict]:

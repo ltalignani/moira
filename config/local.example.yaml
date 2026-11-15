@@ -1,4 +1,9 @@
 # Copy to config/local.yaml (git-ignored): machine-specific values only.
 tools:
   gone2: /path/to/gone2
+  # ADMIXTURE 1.3, or any compatible launcher (e.g. OpenADMIXTURE.jl's `openadmixture`
+  # on Apple Silicon). With a Julia launcher, run `<binary> --help` once after each
+  # update so parallel jobs do not each precompile the package.
   admixture: /path/to/admixture
+  # seconds allowed for each binary to respond at config check (default 10)
+  # check_timeout_s: 60

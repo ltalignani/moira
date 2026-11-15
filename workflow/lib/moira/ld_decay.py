@@ -45,7 +45,7 @@ def validate(cfg: dict) -> None:
                               positive=("window_points", "baseline_window", "baseline_reps", "n_bins"),
                               fractions={"min_maf": (-1e-12, 0.5, False)})
     sizes, reps = s["window_sizes"], s["n_reps"]
-    ok = lambda v: isinstance(v, list) and v and all(isinstance(x, int) and not isinstance(x, bool) and x > 1 for x in v)  # noqa: E731
+    ok = lambda v: isinstance(v, list) and v and all(isinstance(x, int) and not isinstance(x, bool) and x > 1 for x in v)
     if not ok(sizes) or not ok(reps):
         found.append("params.ld_decay.window_sizes and n_reps: lists of integers > 1")
     elif len(sizes) != len(reps):

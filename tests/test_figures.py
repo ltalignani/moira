@@ -7,9 +7,14 @@ import pytest
 import yaml
 from PIL import Image
 
-from moira.config import ConfigError
-from moira.figures import (OKABE_ITO, assign_colors, figure_name, new_figure,
-                           save_figure, set_title)
+from moira.figures import (
+    OKABE_ITO,
+    assign_colors,
+    figure_name,
+    new_figure,
+    save_figure,
+    set_title,
+)
 from test_input_check import make_dataset
 
 
@@ -113,14 +118,14 @@ def test_save_writes_png_and_pdf_at_900_dpi_with_data_table(tmp_path, width, mm)
 
 
 def test_formats_and_dpi_are_configurable(tmp_path):
-    fig, ax = new_figure("single", height_mm=40)
+    fig, _ax = new_figure("single", height_mm=40)
     paths = save_figure(fig, tmp_path, "x_y", {"a": [1]}, {"figures": {"formats": ["png"], "dpi": 300}})
     assert {p.suffix for p in paths} == {".png", ".csv"}
     assert round(Image.open(tmp_path / "x_y.png").info["dpi"][0]) == 300
 
 
 def test_titles_are_off_by_default():
-    fig, ax = new_figure("single", height_mm=40)
+    _fig, ax = new_figure("single", height_mm=40)
     set_title(ax, "Hello", {})
     assert ax.get_title() == ""
     set_title(ax, "Hello", {"figures": {"title": True}})

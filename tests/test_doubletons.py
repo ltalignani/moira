@@ -156,7 +156,7 @@ def test_each_group_has_its_own_seed():
     from moira.doubletons import subsample
     members = {"a": [f"a{i}" for i in range(5)], "b": [f"b{i}" for i in range(10)]}  # b draws 5 of 10
     with_c = {**members, "c": [f"c{i}" for i in range(10)], "0first": [f"z{i}" for i in range(10)]}
-    pick = lambda m: {c for c, g in subsample({"seed": 3}, m) if g == "b"}  # noqa: E731
+    pick = lambda m: {c for c, g in subsample({"seed": 3}, m) if g == "b"}
     assert pick(members) == pick(with_c)  # adding groups does not change another group's draw
 
 

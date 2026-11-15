@@ -153,7 +153,7 @@ def test_small_groups_are_skipped_with_a_message(run_snakemake, synthetic, tmp_p
 
 
 def test_mask_can_be_switched_off(run_snakemake, synthetic, tmp_path):
-    cfg, p = make_cfg(tmp_path, synthetic, use_mask=False)
+    _cfg, p = make_cfg(tmp_path, synthetic, use_mask=False)
     res = run_snakemake(p, "--dry-run")
     assert res.returncode == 0, res.stdout + res.stderr
     assert "prep_mask" not in res.stdout + res.stderr  # no callable mask is built for this analysis

@@ -13,13 +13,20 @@ import subprocess
 import sys
 from pathlib import Path
 
-from .groups import (apply_rename, derive_groups, policy_messages, read_exclusions,
-                     read_rename, read_table, contrasts)
 from .config import ConfigError
+from .groups import (
+    apply_rename,
+    contrasts,
+    derive_groups,
+    policy_messages,
+    read_exclusions,
+    read_rename,
+    read_table,
+)
 
 
 def _run(cmd: list[str]) -> str:
-    res = subprocess.run(cmd, capture_output=True, text=True)
+    res = subprocess.run(cmd, capture_output=True, text=True, check=False)
     if res.returncode != 0:
         raise RuntimeError(f"{' '.join(cmd)} failed: {res.stderr.strip()}")
     return res.stdout
@@ -61,7 +68,6 @@ def _has_index(vcf: Path) -> bool:
 def _scan_genotypes(vcf: Path, chrom: str, limit: int, seen: dict) -> None:
     proc = subprocess.Popen(["bcftools", "query", "-r", chrom, "-f", "[%GT\t]\n", str(vcf)],
                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
-    n = 0
     try:
         _scan_lines(proc, vcf, chrom, limit, seen)
     finally:
@@ -92,7 +98,7 @@ def _scan_lines(proc, vcf: Path, chrom: str, limit: int, seen: dict) -> None:
 
 
 def _site_counts(vcf: Path, chroms: list[str]) -> dict[str, int]:
-    c = dict(variant=0, multiallelic=0, spanning_alleles=0, indels=0, dropped=0)
+    c = {"variant": 0, "multiallelic": 0, "spanning_alleles": 0, "indels": 0, "dropped": 0}
     cmd = ["bcftools", "query", "-r", ",".join(chroms), "-i", 'ALT!="."', "-f", "%REF\t%ALT\n", str(vcf)]
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True)
     try:

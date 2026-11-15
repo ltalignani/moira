@@ -46,7 +46,7 @@ def run_snakemake(repo):
                "--configfile", *map(str, configs), "--cores", "2", *extra]
         env = {**os.environ, "PATH": f"{Path(sys.executable).parent}{os.pathsep}{os.environ['PATH']}"}
         return subprocess.run(cmd, cwd=cwd or Path(configs[0]).parent,
-                              capture_output=True, text=True, env=env)
+                              capture_output=True, text=True, env=env, check=False)
 
     return _run
 

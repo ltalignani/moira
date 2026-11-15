@@ -103,14 +103,14 @@ def make_subset(cfg: dict, prefix: Path, subset: int, out: Path) -> None:
 
 # ---- one run ----------------------------------------------------------------------------------
 CV_RE = re.compile(r"CV error \(K=(\d+)\):\s*([0-9.eE+-]+)")
-LL_RE = re.compile(r"^Loglikelihood:\s*([0-9.eE+-]+)", re.M)
+LL_RE = re.compile(r"^Loglikelihood:\s*([0-9.eE+-]+)", re.MULTILINE)
 
 
 def run(binary: Path, bed: Path, k: int, seed: int, threads: int, outdir: Path, last_attempt: bool) -> int:
     outdir.mkdir(parents=True, exist_ok=True)
     # same form as the ADMIXTURE manual and the legacy runs: admixture -s SEED -jN --cv FILE.bed K
     proc = subprocess.run([str(binary), "-s", str(seed), f"-j{threads}", "--cv", str(bed.resolve()), str(k)],
-                          cwd=outdir, capture_output=True, text=True)
+                          cwd=outdir, capture_output=True, text=True, check=False)
     (outdir / "admixture.log").write_text(proc.stdout + proc.stderr)
     status = {"seed": seed, "K": k, "status": "ok", "cv_error": None, "loglikelihood": None}
     q = outdir / f"{bed.stem}.{k}.Q"
@@ -127,8 +127,7 @@ def run(binary: Path, bed: Path, k: int, seed: int, threads: int, outdir: Path, 
         rows = [l.split() for l in q.read_text().splitlines()]
         with open(outdir / "run.Q.tsv", "w") as fh:
             fh.write("\t".join(["code", *(f"Q{i}" for i in range(1, k + 1))]) + "\n")
-            for code, row in zip(codes, rows):
-                fh.write("\t".join([code, *row]) + "\n")
+            fh.writelines("\t".join([code, *row]) + "\n" for code, row in zip(codes, rows))
     (outdir / "status.json").write_text(json.dumps(status, indent=1) + "\n")
     return 0
 
@@ -146,8 +145,7 @@ def gather(cfg: dict, rundir: Path, samples_tsv: Path, outdir: Path) -> None:
     cols = ["subset", "K", "replicate", "seed", "cv_error", "loglikelihood", "status"]
     with open(outdir / "admixture_cv.tsv", "w") as fh:
         fh.write("\t".join(cols) + "\n")
-        for x in rows:
-            fh.write("\t".join("" if x[c] is None else str(x[c]) for c in cols) + "\n")
+        fh.writelines("\t".join("" if x[c] is None else str(x[c]) for c in cols) + "\n" for x in rows)
     if len(ok) < s["min_success_fraction"] * len(rows):
         raise SystemExit(f"admixture: only {len(ok)} of {len(rows)} runs succeeded, fewer than "
                          f"params.admixture.min_success_fraction ({s['min_success_fraction']}); "

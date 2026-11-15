@@ -1,7 +1,6 @@
 """Pi, Watterson theta and Tajima's D observed through the workflow on the
 synthetic dataset, against statistics computed independently here from the raw
 VCF genotypes, the callable mask and the Tajima (1989) formulas."""
-import csv
 import gzip
 import math
 from pathlib import Path
@@ -9,6 +8,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 import yaml
+
+from moira.tables import read_tsv
 
 WINDOW = 10_000
 
@@ -30,7 +31,7 @@ def results(cfg):
 
 
 def table(path):
-    return list(csv.DictReader(open(path), delimiter="\t"))
+    return list(read_tsv(path))
 
 
 def raw_genotypes(synthetic):
@@ -93,9 +94,10 @@ def div(run_snakemake, synthetic, tmp_path_factory):
 
 def test_window_statistics_match_an_independent_computation(div, synthetic):
     cfg, _res = div
-    meta = {r["code"]: r["population"] for r in csv.DictReader(open(synthetic["metadata"]), delimiter="\t")}
+    meta = {r["code"]: r["population"] for r in read_tsv(synthetic["metadata"])}
     samples, geno = raw_genotypes(synthetic)
-    lengths = {l.split("\t")[0]: int(l.split("\t")[1]) for l in open(str(synthetic["reference"]) + ".fai")}
+    fai = Path(str(synthetic["reference"]) + ".fai").read_text().splitlines()
+    lengths = {l.split("\t")[0]: int(l.split("\t")[1]) for l in fai}
     for group in ("popA", "popC"):
         cols = [i for i, s in enumerate(samples) if meta[s] == group]
         rows = table(results(cfg) / "diversity" / "pi_theta_tajima" / f"{group}.windows.tsv")
@@ -150,7 +152,7 @@ def test_boxplots_per_statistic(div):
 
 
 def test_small_groups_are_computed_with_a_warning(run_snakemake, synthetic, tmp_path):
-    cfg, p = make_cfg(tmp_path, synthetic)
+    _cfg, p = make_cfg(tmp_path, synthetic)
     raw = yaml.safe_load(p.read_text())
     raw["min_group_size"] = 20
     p.write_text(yaml.safe_dump(raw))
@@ -161,6 +163,7 @@ def test_small_groups_are_computed_with_a_warning(run_snakemake, synthetic, tmp_
 
 def test_a_chromosome_without_variants_gives_zero_diversity(tmp_path):
     import subprocess
+
     from moira.pi_theta_tajima import compute
     ref = tmp_path / "ref.fa"
     ref.write_text(">c1\n" + "A" * 300 + "\n")

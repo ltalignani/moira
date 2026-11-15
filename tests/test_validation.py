@@ -1,16 +1,19 @@
 """Validation harness: narrow tests on the comparison logic, and the
 `validate` target observed through the workflow on PCA with a synthetic
 reference."""
-import csv
-import shutil
 from pathlib import Path
 
-import numpy as np
 import pytest
 import yaml
 
-from moira.validation import (compare_divergent, compare_statistical, compare_table,
-                              register_ids, run_manifest)
+from moira.tables import read_tsv
+from moira.validation import (
+    compare_divergent,
+    compare_statistical,
+    compare_table,
+    register_ids,
+    run_manifest,
+)
 
 
 def write_tsv(path, header, rows):
@@ -33,7 +36,7 @@ def test_identical_tables_pass(tables):
 
 
 def test_difference_above_tolerance_fails_and_reports_the_maximum(tables):
-    a, b, rows, tmp = tables
+    a, b, rows, _tmp = tables
     bad = [(c, x * 1.01 if c == "S3" else x, y) for c, x, y in rows]
     write_tsv(b, ["code", "PC1", "PC2"], bad)
     r = compare_table(a, b, key="code", rtol=1e-6)
@@ -71,7 +74,7 @@ def test_statistical_agreement_by_correlation(tables):
 
 
 def test_nan_and_empty_tables_fail_with_a_reason(tables):
-    a, b, rows, tmp = tables
+    a, b, rows, _tmp = tables
     write_tsv(b, ["code", "PC1", "PC2"], [(c, "nan" if c == "S2" else x, y) for c, x, y in rows])
     r = compare_table(a, b, key="code")
     assert r["status"] == "fail" and "NaN" in r["detail"]
@@ -99,7 +102,7 @@ def test_constant_columns_agree_only_when_equal(tmp_path):
 
 
 def test_class_c_with_a_missing_moira_file_is_not_called_divergent(tables):
-    a, b, _rows, tmp = tables
+    _a, b, _rows, tmp = tables
     r = compare_divergent(tmp / "nope.tsv", b, "weighted-froh")
     assert r["status"] == "warn" and "file not found" in r["detail"]
 
@@ -157,7 +160,7 @@ def manifest_for(tmp_path, entries):
 
 
 def make_reference(pca_results, tmp_path, flip=(), scale=None):
-    rows = list(csv.DictReader(open(pca_results / "structure/pca/pca_coords.tsv"), delimiter="\t"))
+    rows = list(read_tsv(pca_results / "structure/pca/pca_coords.tsv"))
     pcs = [c for c in rows[0] if c.startswith("PC")]
     ref = tmp_path / "ref.tsv"
     with open(ref, "w") as fh:
@@ -183,7 +186,7 @@ def validate(run_snakemake, synthetic, pca_results, tmp_path, entries):
         stale.unlink()  # never read a report left by a previous test
     res = run_snakemake(p, "validate", "--forcerun", "validate")
     report = pca_results / "validation" / "report.tsv"
-    rows = list(csv.DictReader(open(report), delimiter="\t")) if report.exists() else None
+    rows = list(read_tsv(report)) if report.exists() else None
     return res, rows
 
 

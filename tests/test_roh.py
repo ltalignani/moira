@@ -162,6 +162,7 @@ def test_overlapping_and_touching_regions_are_merged():
 
 def test_missing_genotypes_are_not_read_as_homozygous():
     import numpy as np
+
     from moira.roh import sample_accessible
     accessible = np.ones(10, dtype=bool)
     pos = np.array([2, 5, 8])

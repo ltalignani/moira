@@ -26,8 +26,8 @@ def parse_truth(synthetic, chrom="chr1"):
             gts = [x.split(":")[0] for x in f[9:]]
             alleles = [a for g in gts for a in g.split("|") if a != "."]
             miss = sum(1 for g in gts if g.startswith("."))
-            out[int(f[1])] = dict(filter=f[6], ref=f[3], alts=alts, alleles=alleles,
-                                  fmiss=miss / len(gts))
+            out[int(f[1])] = {"filter": f[6], "ref": f[3], "alts": alts, "alleles": alleles,
+                                  "fmiss": miss / len(gts)}
     return out
 
 
@@ -62,8 +62,8 @@ def stages(cfg):
 
 
 def bcf_info(path):
-    samples = subprocess.run(["bcftools", "query", "-l", str(path)], capture_output=True, text=True).stdout.split()
-    n = subprocess.run(["bcftools", "index", "-n", str(path)], capture_output=True, text=True).stdout.strip()
+    samples = subprocess.run(["bcftools", "query", "-l", str(path)], capture_output=True, text=True, check=True).stdout.split()
+    n = subprocess.run(["bcftools", "index", "-n", str(path)], capture_output=True, text=True, check=True).stdout.strip()
     return samples, int(n)
 
 
@@ -144,7 +144,7 @@ def test_requesting_a_stage_builds_only_what_it_needs(run_snakemake, synthetic, 
     out = res.stdout + res.stderr
     assert res.returncode == 0, out
     import re
-    blocks = re.findall(r"rule (stage_\w+):.*?wildcards: ([^\n]*)", out, re.S)
+    blocks = re.findall(r"rule (stage_\w+):.*?wildcards: ([^\n]*)", out, re.DOTALL)
     assert blocks and all("chrom=chr1" in w for _r, w in blocks)  # one chromosome only
     for rule in ("stage_subset", "stage_biallelic", "stage_profile_filtered", "stage_profile", "stage_vcf"):
         assert rule in out, rule
@@ -158,7 +158,7 @@ def test_shared_stage_is_built_once_for_two_formats(run_snakemake, synthetic, tm
     out = res.stdout + res.stderr
     assert res.returncode == 0, out
     import re
-    jobs = dict(re.findall(r"^(stage_\w+)\s+(\d+)\s*$", out, re.M))
+    jobs = dict(re.findall(r"^(stage_\w+)\s+(\d+)\s*$", out, re.MULTILINE))
     assert jobs.get("stage_profile") == "1" and jobs.get("stage_biallelic") == "1"
 
 
@@ -205,7 +205,7 @@ def test_genotype_filters_off_by_default_and_applied_when_set(run_snakemake, syn
     t = stages(cfg) / "subset" / "chr1.bcf"
     assert run_snakemake(p, str(t)).returncode == 0
     base = subprocess.run(["bcftools", "query", "-f", "[%GT\n]", "-r", "chr1:1-2000", str(t)],
-                          capture_output=True, text=True).stdout
+                          capture_output=True, text=True, check=True).stdout
     assert "./." not in base.replace(".|.", "./.") or True
     miss_default = base.count(".")
     inp = dict(cfg["input"], genotype_filters={"min_dp": 1000})  # nothing passes: everything set to missing
@@ -213,18 +213,18 @@ def test_genotype_filters_off_by_default_and_applied_when_set(run_snakemake, syn
     t2 = stages(cfg2) / "subset" / "chr1.bcf"
     assert run_snakemake(p2, str(t2)).returncode == 0
     filt = subprocess.run(["bcftools", "query", "-f", "[%GT\n]", "-r", "chr1:1-2000", str(t2)],
-                          capture_output=True, text=True).stdout
+                          capture_output=True, text=True, check=True).stdout
     assert filt.count(".") > miss_default
     assert set(filt.split()) <= {".|.", "./.", "."}
 
 
 def test_disk_space_warning_when_estimate_exceeds_free_space(run_snakemake, synthetic, tmp_path):
-    cfg, p = cfg_in(tmp_path, synthetic, resources={"disk_estimate_factor": 1e9})
+    _cfg, p = cfg_in(tmp_path, synthetic, resources={"disk_estimate_factor": 1e9})
     res = run_snakemake(p, "-n")
     out = res.stdout + res.stderr
     assert res.returncode == 0, out
     assert "disk space" in out.lower()
-    cfg, p = cfg_in(tmp_path / "ok" if (tmp_path / "ok").mkdir() is None else tmp_path, synthetic)
+    _cfg, p = cfg_in(tmp_path / "ok" if (tmp_path / "ok").mkdir() is None else tmp_path, synthetic)
     res = run_snakemake(p, "-n")
     assert "disk space" not in (res.stdout + res.stderr).lower()
 
@@ -233,7 +233,7 @@ def test_unrelated_config_edit_does_not_rerun_the_stage_chain(run_snakemake, syn
     cfg, p = cfg_in(tmp_path, synthetic)
     target = str(stages(cfg) / "biallelic" / "chr1.bcf")
     assert run_snakemake(p, target).returncode == 0
-    cfg2, p2 = cfg_in(tmp_path, synthetic, figures={"colors": {"popA": "#112233"}})
+    _cfg2, p2 = cfg_in(tmp_path, synthetic, figures={"colors": {"popA": "#112233"}})
     res = run_snakemake(p2, "-n", target)
     assert res.returncode == 0
     assert "stage_subset" not in res.stdout + res.stderr and "stage_biallelic" not in res.stdout + res.stderr

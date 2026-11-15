@@ -86,13 +86,11 @@ def gather(mds_files: list[Path], out_mds: Path, out_regions: Path) -> None:
     out_mds.parent.mkdir(parents=True, exist_ok=True)
     with open(out_mds, "w") as fh:
         fh.write("\t".join(header) + "\n")
-        for r in rows:
-            fh.write("\t".join(str(r.get(c, "")) for c in header) + "\n")
+        fh.writelines("\t".join(str(r.get(c, "")) for c in header) + "\n" for r in rows)
     cols = ["chrom", "corner", "start", "end", "n_windows"]
     with open(out_regions, "w") as fh:
         fh.write("\t".join(cols) + "\n")
-        for reg in outlier_regions(rows):
-            fh.write("\t".join(str(reg[c]) for c in cols) + "\n")
+        fh.writelines("\t".join(str(reg[c]) for c in cols) + "\n" for reg in outlier_regions(rows))
 
 
 def main(argv=None) -> int:

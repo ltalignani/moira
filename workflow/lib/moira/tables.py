@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import csv
 import math
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Iterable
 
 
 def fmt(x) -> str:
@@ -35,8 +35,7 @@ def write_tsv(path: Path, cols: list[str], rows: Iterable[dict]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "w") as fh:
         fh.write("\t".join(cols) + "\n")
-        for r in rows:
-            fh.write("\t".join(fmt(r[c]) for c in cols) + "\n")
+        fh.writelines("\t".join(fmt(r[c]) for c in cols) + "\n" for r in rows)
 
 
 def concat_tsv(parts: list[Path], out: Path) -> None:
@@ -46,5 +45,4 @@ def concat_tsv(parts: list[Path], out: Path) -> None:
     with open(out, "w") as fh:
         for i, p in enumerate(parts):
             lines = Path(p).read_text().splitlines()
-            for line in lines if i == 0 else lines[1:]:
-                fh.write(line + "\n")
+            fh.writelines(line + "\n" for line in (lines if i == 0 else lines[1:]))

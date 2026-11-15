@@ -72,8 +72,7 @@ def run(cfg: dict, zarrs: list[Path], chroms: list[str], samples_tsv: Path, outd
                                 *(fmt(x) for x in coords[i])]) + "\n")
     with open(outdir / "pca_loadings.tsv", "w") as fh:
         fh.write("\t".join(["chrom", "pos", *pcs]) + "\n")
-        for j in range(gn.shape[0]):
-            fh.write("\t".join([chrom_col[j], str(pos_col[j]), *(fmt(comps[i][j]) for i in range(k))]) + "\n")
+        fh.writelines("\t".join([chrom_col[j], str(pos_col[j]), *(fmt(comps[i][j]) for i in range(k))]) + "\n" for j in range(gn.shape[0]))
     with open(outdir / "pca_variance.tsv", "w") as fh:
         fh.write("pc\texplained_variance_ratio\n")
         for i, r in enumerate(model.explained_variance_ratio_):

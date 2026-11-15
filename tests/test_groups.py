@@ -2,8 +2,13 @@
 size policy, sample renaming."""
 import pytest
 
-from moira.groups import (ConfigError, apply_rename, contrasts, derive_groups,
-                          group_policy)
+from moira.groups import (
+    ConfigError,
+    apply_rename,
+    contrasts,
+    derive_groups,
+    group_policy,
+)
 
 ROWS = [{"code": f"A{i}", "pop": "alpha"} for i in range(9)] + \
        [{"code": f"B{i}", "pop": "beta"} for i in range(8)] + \

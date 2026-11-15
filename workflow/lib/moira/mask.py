@@ -83,8 +83,7 @@ def _write_bed(path: Path, chrom: str, flag: np.ndarray) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     plain = path.with_suffix("")  # drop .gz
     with open(plain, "w") as fh:
-        for a, b in _intervals(flag):
-            fh.write(f"{chrom}\t{a}\t{b}\n")
+        fh.writelines(f"{chrom}\t{a}\t{b}\n" for a, b in _intervals(flag))
     with open(path, "wb") as out:
         subprocess.run(["bgzip", "-c", str(plain)], check=True, stdout=out)
     plain.unlink()
