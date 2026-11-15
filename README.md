@@ -67,9 +67,10 @@ needs chromosomes of at least 20 cM), name it in `MOIRA_GONE2`:
 MOIRA_GONE2=/path/to/gone2 pytest tests/test_gone2_real.py
 ```
 
-Each GONE2 run is its own job using `params.gone2.threads` threads, so the number
-of runs in parallel is the cores given to Snakemake divided by that (28 cores and
-4 threads: 7 runs at once).
+Each GONE2 run (and each bootstrap replicate) is its own job using
+`params.gone2.threads` threads, so the number of runs in parallel is the cores given
+to Snakemake divided by that (28 cores and 4 threads: 7 runs at once). The default
+block bootstrap runs 100 replicates plus 10 independent runs per group.
 
 The optional pong module (`pong` in `analyses`, with `admixture`) needs pong, which
 requires numpy < 2: the workflow runs it in its own conda environment, and its

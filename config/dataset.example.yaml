@@ -69,7 +69,13 @@ analyses: []        # e.g. [pca, localpca, fst, gone2]; optional module pong (wi
 #     chromosomes: []       # default: all autosomes
 #     region_set: null
 #   gone2:                # needs tools.gone2 and species.recombination_rate; one job per run
-#     runs: 30              # independent runs, seeds derived from `seed`, group and run number
+#     uncertainty: bootstrap    # or runs; bootstrap falls back to runs below 20 blocks
+#     bootstrap_replicates: 100 # block-bootstrap replicates, one seeded run each (percentiles 2.5, 97.5)
+#     point_runs: 10        # bootstrap mode: independent full-data runs, their median is the estimate
+#     block_size: null      # bases per block; default spans 21 cM at species.recombination_rate
+#                           # (GONE2 refuses chromosomes under 20 cM, and every block becomes one)
+#     runs: 30              # runs mode: independent runs (mean, 95% t-interval); seeds derived
+#                           # from `seed`, group and run number
 #     snps: 1000000         # SNPs GONE2 draws per run (-s, seeded)
 #     genotype_type: 0      # 0 unphased diploids, 1 haploids, 2 phased diploids, 3 low-coverage
 #     maf: null             # minor-allele-frequency cut-off (-M)

@@ -84,6 +84,14 @@ _Avoid_: downsampling, subsampling
 The species' mutation rate per site per generation, shared by every demographic analysis; never a rate per year.
 _Avoid_: substitution rate, mu per year
 
+**Block bootstrap**:
+GONE2's default uncertainty: replicates built by drawing contiguous genomic blocks of fixed physical size with replacement, each block becoming its own chromosome; the estimate is the median of independent runs on the full data, the interval the replicates' percentiles 2.5 and 97.5.
+_Avoid_: resampling, jackknife
+
+**Independent runs**:
+Repeated GONE2 runs on the same data, each with its own seed; in runs mode they give the estimate and its interval, in block bootstrap mode the estimate only.
+_Avoid_: replicates (those are bootstrap replicates)
+
 **Robustness statistic (G)**:
 GONE2's per-generation power diagnostic G = n·√ϑ/Ne, read in three reliability classes: _low_ below 10 (the Ne estimate is unreliable), _minimal_ from 10 up to 100, _good_ from 100 on.
 _Avoid_: confidence score, quality index

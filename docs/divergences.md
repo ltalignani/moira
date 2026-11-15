@@ -43,3 +43,6 @@ why, and how the two are compared instead of numerically.
 
 ## gone2-g-generation-mapping
 **What:** the robustness statistic G maps each recombination bin c of GONE2's _d2 file to generation round(1/(2c)) and sums the SNP pairs of bins mapped to the same generation. **Why:** GONE2's inference has no one-to-one bin-to-generation correspondence (every bin informs every past generation); the mapping is the classical LD-Ne approximation, used for this diagnostic only. **Compare:** not compared (no reference result); same method as the BLAG GONE2 robustness notebooks.
+
+## gone2-block-size
+**What:** a GONE2 bootstrap block spans 21 cM by default (at species.recombination_rate), not twice the largest recombination distance GONE2 uses (2 × 5.27 cM for its upper bound c = 0.05), and block sizes under 20 cM are refused instead of drawing a warning. **Why:** each block becomes one chromosome of the replicate, and GONE2 stops on any chromosome spanning less than 20 cM; blocks of 21 cM are still longer than twice the largest distance, so no SNP pair GONE2 uses is cut by a block edge less often than with the shorter blocks. **Compare:** no reference result; the BLAG GONE1 bootstrap drew whole chromosomes.

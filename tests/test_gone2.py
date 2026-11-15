@@ -16,7 +16,7 @@ RUNS = 3
 
 
 def make_cfg(tmp_path, synthetic, params=None, species=None, regions=None):
-    return support_cfg(tmp_path, synthetic, {"runs": RUNS, "threads": 1, **(params or {})},
+    return support_cfg(tmp_path, synthetic, {"uncertainty": "runs", "runs": RUNS, "threads": 1, **(params or {})},
                        species={**SPECIES, **(species or {})}, regions=regions)
 
 
@@ -64,8 +64,8 @@ def test_replicate_matrix_and_summary_per_group(gone2):
             values = [float(rep[f"r{i}"]) for i in range(1, RUNS + 1)]
             assert s["generation"] == rep["generation"]
             assert int(s["n_runs"]) == RUNS
-            assert float(s["ne_mean"]) == pytest.approx(sum(values) / RUNS, rel=1e-9)
-            assert float(s["ne_ci_low"]) < float(s["ne_mean"]) < float(s["ne_ci_high"])
+            assert float(s["ne"]) == pytest.approx(sum(values) / RUNS, rel=1e-9)
+            assert float(s["ne_low"]) < float(s["ne"]) < float(s["ne_high"])
             assert float(s["years"]) == pytest.approx(int(s["generation"]) * SPECIES["generation_time"])
 
 
@@ -78,14 +78,14 @@ def test_figures_per_group_and_overlay(gone2):
 
 def test_robustness_table_for_every_group(gone2):
     rows = read_tsv(gone2_dir(gone2) / "gone2_robustness.tsv")
-    assert list(rows[0]) == ["group", "generation", "years", "n_runs", "n", "theta", "ne", "g_mean",
-                             "g_ci_low", "g_ci_high", "reliability"]
+    assert list(rows[0]) == ["group", "generation", "years", "n_runs", "n", "theta", "ne", "g",
+                             "g_low", "g_high", "reliability"]
     assert {r["group"] for r in rows} == set(GROUPS)
     for r in rows:
         assert 1 <= int(r["generation"]) <= 150
         assert int(r["n_runs"]) == RUNS
         assert float(r["years"]) == pytest.approx(int(r["generation"]) * SPECIES["generation_time"])
-        assert r["reliability"] == reliability(float(r["g_mean"]), [10, 100])
+        assert r["reliability"] == reliability(float(r["g"]), [10, 100])
 
 
 def test_robustness_figure_per_group(gone2):
