@@ -52,3 +52,6 @@ why, and how the two are compared instead of numerically.
 
 ## h12-site-filter
 **What:** H12 windows are built on the group callable mask (and region set), from sites with no missing haplotype in the group and a within-group minor allele frequency of at least 0.01; a chromosome with fewer kept sites than one window gives no window. The reference method used no mask, kept sites with missing haplotypes, relied on its input for the frequency filter and returned one window of all sites below one window's worth. **Why:** missing haplotypes distort haplotype counts, the callable mask applies to every analysis, and a shorter window is not comparable with the others. **Compare:** numerically (class A) only with `params.h12.use_mask: false` on the same input sites; otherwise the H12 profiles along the genome qualitatively.
+
+## xpehh-standardization
+**What:** XP-EHH is standardised once per pair over every analysed chromosome (mean 0, standard deviation 1 over the genome) instead of per chromosome; the raw score is kept beside it. **Why:** scores standardised per chromosome are not comparable between chromosomes, and outliers are pooled over the genome. **Compare:** numerically (class A) on the raw score (`xpehh_raw`), standardised per chromosome as the reference method did; the standardised scores qualitatively.

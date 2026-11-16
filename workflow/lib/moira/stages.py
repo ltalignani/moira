@@ -31,6 +31,8 @@ PROFILE_DEFAULTS = {
     "fst": {},
     "doubletons": {},
     "panmixia": {},
+    "xpehh": {},
+    "windowed_fst_dxy": {},
     "ld_decay": {"maf": 0.10},
 }
 

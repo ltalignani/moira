@@ -125,6 +125,20 @@ analyses: []        # e.g. [pca, localpca, fst, gone2]; optional module pong (wi
 #     use_mask: true        # on the group's callable mask
 #     chromosomes: []       # default: all autosomes
 #     region_set: null
+#   xpehh:                # every pair of groups once; needs a phased VCF, skipped otherwise
+#     min_maf: 0.05         # pooled minor allele count above floor(min_maf x haplotypes of the pair)
+#     min_ehh: 0.05
+#     include_edges: true   # physical positions, no gap limit; standardised over the genome per pair
+#     use_mask: true        # on the global callable mask
+#     chromosomes: []       # default: all autosomes
+#     region_set: null
+#   windowed_fst_dxy:     # every pair of groups once; Hudson Fst and Dxy per window of SNPs
+#     window_snps: 1000
+#     step_snps: 500
+#     min_maf: 0.01         # pooled over the pair (strict)
+#     use_mask: true        # on the global callable mask; Dxy per callable base of the window span
+#     chromosomes: []       # default: all autosomes
+#     region_set: null
 seed: 42
 # dashboard: true    # results/<dataset>/dashboard.html, one offline page with every figure and
 #                    # table (adds the PNG format to figures.formats); false turns it off

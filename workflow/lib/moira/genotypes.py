@@ -63,3 +63,18 @@ def group_columns(names: list[str], group_of: dict[str, str], groups, source: Pa
 def open_samples(zarr_path: Path) -> list[str]:
     import zarr
     return sample_names(zarr.open(str(zarr_path), mode="r"))
+
+
+def pair_genotypes(zarr_path: Path, chrom: str, regions: list[dict] | None, groups: tuple[str, str],
+                   group_of: dict[str, str], analysis: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(positions, GT of A, GT of B) of the kept sites of one chromosome, whole."""
+    idx = group_columns(open_samples(zarr_path), group_of, groups, zarr_path, analysis)
+    pos, gt_a, gt_b = [], [], []
+    for p, gt in gt_blocks(zarr_path, chrom, regions):
+        pos.append(p)
+        gt_a.append(gt[:, idx[0]])
+        gt_b.append(gt[:, idx[1]])
+    if not pos:
+        empty = np.zeros((0, 0, 2), dtype="i1")
+        return np.zeros(0, dtype="i8"), empty, empty
+    return np.concatenate(pos), np.concatenate(gt_a), np.concatenate(gt_b)
