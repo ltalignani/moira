@@ -106,6 +106,7 @@ def test_summary_and_training_tables(full):
         training = read_tsv(out / f"{g}.training.tsv")
         n = int(read_tsv(out / f"{g}.spectrum.tsv")[0]["n"])
         assert [int(r["nrand"]) for r in training] == [k * (n - 1) // 4 for k in range(1, 5)]
+        assert [int(r["breakpoints"]) for r in training] == [min(k * (n - 1) // 4, n - 2) for k in range(1, 5)]
         assert [r["chosen"] for r in training].count("True") == 1
         assert all(int(r["succeeded"]) == NINPUT for r in training)
 

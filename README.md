@@ -21,6 +21,8 @@ validated (schema, analysis requirements, external binaries) before any job.
 Use `config/dataset.example.yaml` and `config/local.example.yaml` as starting
 points; `config/local.yaml` is untracked and holds machine-specific values.
 API keys never go in a config (environment variables only).
+`species.mutation_rate` is per site per generation (never per year), shared by
+GONE2 and Stairway Plot 2; a value outside 1e-10 to 1e-7 draws a warning.
 
 Each run also writes `results/<dataset>/dashboard.html`: one self-contained page
 (viewable offline, no network request) with the run overview, the input check,

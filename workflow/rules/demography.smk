@@ -3,6 +3,7 @@
 import shlex
 
 from moira import gone2 as moira_gone2
+from moira import stairway as moira_stairway
 
 GONE2_DIR = RESULTS / "demography" / "gone2"
 GONE2_ROBUSTNESS = GONE2_DIR / "gone2_robustness.tsv"
@@ -281,7 +282,6 @@ rule demography_gone2_robustness_figures:
 # ---- Stairway Plot 2 ----------------------------------------------------------------------------
 # The SFS is Moira's (moira.stairway.spectrum); each training call (input x number of
 # breakpoints) is one job; the gather step runs Stairpainter and Stairway's summary class.
-from moira import stairway as moira_stairway
 
 STAIRWAY_DIR = RESULTS / "demography" / "stairway_plot"
 STAIRWAY_SCRIPT = Path(workflow.basedir) / "scripts" / "demography_stairway.py"
@@ -329,7 +329,7 @@ rule demography_stairway_install:
         RESULTS / "benchmarks" / "demography_stairway_install.tsv"
     shell:
         "python {params.script:q} install --archive {params.archive:q} --dir {params.dir:q} "
-        "--marker {output:q} > {log:q} 2>&1"
+        "--marker {output:q} 2> {log:q}"
 
 
 def stairway_inputs(wildcards):

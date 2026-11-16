@@ -31,6 +31,7 @@ import sys
 import urllib.request
 import zipfile
 from pathlib import Path
+from typing import NamedTuple
 
 import numpy as np
 
@@ -49,6 +50,7 @@ ANALYSIS = params.Analysis("stairway_plot", DEFAULTS)
 
 KEEP_FRACTION = 0.9  # default projection: the largest n keeping this share of polymorphic sites
 MIN_PROJECTION = 5  # below, the quartiles of n-1 collide (or reach 0)
+QUARTILES = 4  # default numbers of breakpoints: the quartiles of n-1
 TIME_SCALES = ("log", "linear")
 
 # Stairway Plot v2.2, pinned: the archive of the commit that published it, checked by SHA-256
@@ -62,7 +64,7 @@ JARS = ("swarmops.jar", "gral-core-0.11.jar", "VectorGraphics2D-0.9.3.jar")
 SPECTRUM_COLUMNS = ["group", "n", "folded", "bin", "sites", "polymorphic_sites", "retained_sites",
                     "dropped_ancestral", "callable_length"]
 SUMMARY_COLUMNS = ["generation", "year", "ne", "ne_low", "ne_high"]
-TRAINING_COLUMNS = ["nrand", "runs", "succeeded", "average_loglik", "median_loglik", "chosen"]
+TRAINING_COLUMNS = ["nrand", "breakpoints", "runs", "succeeded", "average_loglik", "median_loglik", "chosen"]
 
 
 def _is_int(x) -> bool:
@@ -109,7 +111,8 @@ def install(archive: str | None, dest: Path, marker: Path) -> None:
         src = Path(archive)
         data = (src / ARCHIVE if src.is_dir() else src).read_bytes()
     else:
-        with urllib.request.urlopen(URL, timeout=120) as resp:            data = resp.read()
+        with urllib.request.urlopen(URL, timeout=120) as resp:
+            data = resp.read()
     digest = hashlib.sha256(data).hexdigest()
     if digest != SHA256:
         raise SystemExit(f"stairway_plot: {archive or URL} has SHA-256 {digest}, not the pinned {SHA256} "
@@ -124,19 +127,19 @@ def install(archive: str | None, dest: Path, marker: Path) -> None:
 
 
 # ---- site frequency spectrum ------------------------------------------------------------------
-def derived(ref, alt, an, ac, ancestral) -> tuple[np.ndarray, np.ndarray, int]:
+def polarize(ref, alt, an, ac, ancestral) -> tuple[np.ndarray, np.ndarray, int]:
     """(AN, derived allele count) of the sites whose ancestral allele is REF or ALT
     (case ignored), and the number of sites dropped (missing or other allele)."""
-    keep_an, keep_x = [], []
+    keep_an, derived_count = [], []
     for r, a, n, c, anc in zip(ref, alt, an, ac, ancestral):
         anc = anc.upper()
         if anc == r.upper():
             keep_an.append(n)
-            keep_x.append(c)
+            derived_count.append(c)
         elif anc == a.upper():
             keep_an.append(n)
-            keep_x.append(n - c)
-    return np.asarray(keep_an, dtype="i8"), np.asarray(keep_x, dtype="i8"), len(ref) - len(keep_an)
+            derived_count.append(n - c)
+    return np.asarray(keep_an, dtype="i8"), np.asarray(derived_count, dtype="i8"), len(ref) - len(keep_an)
 
 
 def choose_projection(an, fraction: float = KEEP_FRACTION) -> int:
@@ -147,15 +150,16 @@ def choose_projection(an, fraction: float = KEEP_FRACTION) -> int:
     return int(ordered[max(k, 1) - 1])
 
 
-def project(an, x, n: int) -> np.ndarray:
-    """Expected SFS (bins 0..n) after projecting each site, x copies among an
-    chromosomes, to n chromosomes (hypergeometric); sites with an < n are dropped."""
-    an, x = np.asarray(an, dtype="i8"), np.asarray(x, dtype="i8")
+def project(an, count, n: int) -> np.ndarray:
+    """Expected SFS (bins 0..n) after projecting each site, `count` copies of the
+    allele among `an` chromosomes, to n chromosomes (hypergeometric); sites with
+    an < n are dropped."""
+    an, count = np.asarray(an, dtype="i8"), np.asarray(count, dtype="i8")
     keep = an >= n
     out = np.zeros(n + 1)
     if not keep.any():
         return out
-    pairs, counts = np.unique(np.column_stack([an[keep], x[keep]]), axis=0, return_counts=True)
+    pairs, counts = np.unique(np.column_stack([an[keep], count[keep]]), axis=0, return_counts=True)
     logfact = np.concatenate([[0.0], np.cumsum(np.log(np.arange(1, int(pairs[:, 0].max()) + 1)))])
 
     def logcomb(a, b):
@@ -176,25 +180,52 @@ def fold(bins, n: int) -> list:
 
 def default_nrand(n: int) -> list[int]:
     """Numbers of breakpoints at the quartiles of nseq-1 (Stairway's suggestion)."""
-    return [k * (n - 1) // 4 for k in range(1, 5)]
+    return [k * (n - 1) // QUARTILES for k in range(1, QUARTILES + 1)]
 
 
 def n_breakpoint_sets(cfg: dict) -> int:
     """How many numbers of breakpoints are tried (known before the SFS is)."""
     nr = ANALYSIS.settings(cfg)["nrand"]
-    return len(nr) if nr else 4
+    return len(nr) if nr else QUARTILES
 
 
 def nrand(cfg: dict, n: int) -> list[int]:
     return ANALYSIS.settings(cfg)["nrand"] or default_nrand(n)
 
 
-def read_sites(bcf: Path, field: str | None) -> list[list[str]]:
+def breakpoints(k: int, n: int) -> int:
+    """Breakpoints Stairway actually uses for `k` (nrand): its training class caps
+    them at n-2, so nrand n-1 (the last default quartile) uses n-2."""
+    return min(k, n - 2)
+
+
+class Site(NamedTuple):
+    pos: int
+    ref: str
+    alt: str
+    an: int
+    ac: int
+    ancestral: str
+
+
+def parse_sites(text: str, source: Path) -> list[Site]:
+    """Sites from `bcftools query` lines (POS REF ALT AN AC [ancestral])."""
+    sites = []
+    for line in text.splitlines():
+        f = line.split("\t")
+        if not (f[3].isdigit() and f[4].isdigit()):
+            raise SystemExit(f"stairway_plot: {source}: site {f[0]} has no AN/AC (got AN={f[3]!r}, AC={f[4]!r}); "
+                             f"the group stage should carry them")
+        sites.append(Site(int(f[0]), f[1], f[2], int(f[3]), int(f[4]), f[5] if len(f) > 5 else ""))
+    return sites
+
+
+def read_sites(bcf: Path, field: str | None) -> list[Site]:
     fmt = "%POS\t%REF\t%ALT\t%AN\t%AC" + (f"\t%INFO/{field}" if field else "") + "\n"
     proc = subprocess.run(["bcftools", "query", "-f", fmt, str(bcf)], capture_output=True, text=True, check=False)
     if proc.returncode != 0:
         raise SystemExit(f"stairway_plot: bcftools query failed on {bcf}: {proc.stderr.strip()}")
-    return [line.split("\t") for line in proc.stdout.splitlines()]
+    return parse_sites(proc.stdout, bcf)
 
 
 def spectrum(cfg: dict, group: str, bcfs: dict[str, Path], masks: dict[str, Path | None], out: Path) -> None:
@@ -211,20 +242,21 @@ def spectrum(cfg: dict, group: str, bcfs: dict[str, Path], masks: dict[str, Path
             callable_ &= in_regions(np.arange(1, size + 1), chrom, regions)
         length += int(callable_.sum())
         sites = read_sites(bcf, field)
-        pos = np.asarray([int(r[0]) for r in sites], dtype="i8")
+        pos = np.asarray([r.pos for r in sites], dtype="i8")
         inside = in_regions(pos, chrom, regions) & callable_[pos - 1] if len(pos) else np.zeros(0, dtype=bool)
         rows += [r for r, k in zip(sites, inside) if k]
     if not rows:
         raise SystemExit(f"stairway_plot: {group}: no polymorphic site")
-    an = np.asarray([int(r[3]) for r in rows], dtype="i8")
-    ac = np.asarray([int(r[4]) for r in rows], dtype="i8")
+    an = np.asarray([r.an for r in rows], dtype="i8")
+    ac = np.asarray([r.ac for r in rows], dtype="i8")
     if field:
-        an, x, dropped = derived([r[1] for r in rows], [r[2] for r in rows], an, ac, [r[5] for r in rows])
+        an, count, dropped = polarize([r.ref for r in rows], [r.alt for r in rows], an, ac,
+                                      [r.ancestral for r in rows])
         if not len(an):
             raise SystemExit(f"stairway_plot: {group}: no site has a usable ancestral allele "
                              f"(INFO/{field}, input.vcf.ancestral)")
     else:
-        x, dropped = ac, 0
+        count, dropped = ac, 0
     n = s["projection"] or choose_projection(an)
     if n > an.max():
         raise SystemExit(f"stairway_plot: {group}: params.stairway_plot.projection is {n}, but no site has "
@@ -232,7 +264,7 @@ def spectrum(cfg: dict, group: str, bcfs: dict[str, Path], masks: dict[str, Path
     if n < MIN_PROJECTION:
         raise SystemExit(f"stairway_plot: {group}: projected sample size {n} is under {MIN_PROJECTION}; raise "
                          f"min_group_size or set params.stairway_plot.projection")
-    bins = list(project(an, x, n)[1:n])
+    bins = list(project(an, count, n)[1:n])
     if not field:
         bins = fold(bins, n)
     common = {"group": group, "n": n, "folded": not field, "polymorphic_sites": len(rows),
@@ -353,9 +385,13 @@ def gather(cfg: dict, group: str, spectrum_tsv: Path, rundir: Path, install_dir:
             shutil.copy(f, dest / f.name)
     blueprint = _blueprint(cfg, sp, ks, workdir, install_dir)
     _java(["-Xmx1g", "-cp", str(install_dir), "Stairpainter", blueprint.name], workdir, "stairpainter")
-    plan = (workdir / f"{blueprint.name}.plot.sh").read_text()
-    chosen = int(re.search(r"rand(\d+)[/\\]", next(line for line in plan.splitlines()
-                                                   if line.startswith(("cp ", "COPY")))).group(1))
+    plan_file = workdir / f"{blueprint.name}.plot.sh"
+    plan = plan_file.read_text()
+    picked = re.search(r"^(?:cp |COPY).*?rand(\d+)[/\\]", plan, re.MULTILINE)
+    if not picked:
+        raise SystemExit(f"stairway_plot: {group}: Stairpainter chose no number of breakpoints "
+                         f"(no copy line in {plan_file}; see {workdir / 'stairpainter.log'})")
+    chosen = int(picked.group(1))
     (workdir / "final").mkdir(exist_ok=True)  # Stairpainter creates it
     for f in (workdir / f"rand{chosen}").glob("*.addTheta"):
         shutil.copy(f, workdir / "final" / f.name)
@@ -366,11 +402,12 @@ def gather(cfg: dict, group: str, spectrum_tsv: Path, rundir: Path, install_dir:
     write_tsv(out_summary, SUMMARY_COLUMNS, [
         {"generation": float(r["mutation_per_site"]) / mu, "year": float(r["year"]), "ne": float(r["Ne_median"]),
          "ne_low": float(r["Ne_2.5%"]), "ne_high": float(r["Ne_97.5%"])} for r in rows])
-    loglik = {int(m.group(1)): (-float(m.group(2)), -float(m.group(3))) for m in
+    loglik = {int(m.group(1)): (float(m.group(2)), float(m.group(3))) for m in
               re.finditer(r"rand(\d+): average logLikelihood=(\S+) median logLikelihood=(\S+)", plan)}
     write_tsv(out_training, TRAINING_COLUMNS, [
-        {"nrand": k, "runs": s["ninput"], "succeeded": sum(1 for key in ok if key[0] == q),
-         "average_loglik": -loglik[k][0], "median_loglik": -loglik[k][1], "chosen": k == chosen}
+        {"nrand": k, "breakpoints": breakpoints(k, sp["n"]), "runs": s["ninput"],
+         "succeeded": sum(1 for key in ok if key[0] == q),
+         "average_loglik": loglik[k][0], "median_loglik": loglik[k][1], "chosen": k == chosen}
         for q, k in enumerate(ks, start=1)])
 
 

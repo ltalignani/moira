@@ -81,7 +81,7 @@ Reducing every site of a population group to the same number of chromosomes, so 
 _Avoid_: downsampling, subsampling
 
 **Callable length (L)**:
-The number of bases in a population group's callable mask (within the region set if one is given): the sequence length of spectrum-based demographic inference.
+The number of bases where a population group's genotypes can be trusted, within the analysed regions: the sequence length of spectrum-based demographic inference.
 _Avoid_: genome size, sequence length (unqualified)
 
 **Mutation rate**:

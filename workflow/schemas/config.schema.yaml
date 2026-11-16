@@ -103,7 +103,10 @@ properties:
     type: object
     additionalProperties: false
     properties:
-      mutation_rate: {type: number, exclusiveMinimum: 0}
+      mutation_rate:
+        type: number
+        exclusiveMinimum: 0
+        description: per site per generation (never per year)
       recombination_rate:
         oneOf:
           - {type: number, exclusiveMinimum: 0}

@@ -97,6 +97,7 @@ analyses: []        # e.g. [pca, localpca, fst, gone2]; optional module pong (wi
 #                           # 90% of the group's polymorphic sites
 #     ninput: 200           # training calls per number of breakpoints (one job each, seeds derived)
 #     nrand: null           # numbers of breakpoints; default: quartiles of n-1
+#                           # (Stairway uses at most n-2: training.tsv, column breakpoints)
 #     pct_training: 0.67    # share of sites used for training in each call
 #     smallest_bin: 1       # SFS bins used for estimation
 #     largest_bin: null     # default: n-1 (unfolded) or n/2 (folded)

@@ -34,9 +34,9 @@ def test_folding_adds_complementary_bins_and_keeps_the_middle_one():
 
 # ---- polarisation -------------------------------------------------------------------------
 def test_derived_allele_is_the_one_differing_from_the_ancestral_allele():
-    an, x, dropped = stairway.derived(ref=["A", "C", "G", "T", "A"], alt=["G", "T", "A", "C", "C"],
-                                      an=[10, 10, 10, 10, 10], ac=[3, 4, 2, 1, 6],
-                                      ancestral=["A", "t", ".", "G", ""])
+    an, x, dropped = stairway.polarize(ref=["A", "C", "G", "T", "A"], alt=["G", "T", "A", "C", "C"],
+                                       an=[10, 10, 10, 10, 10], ac=[3, 4, 2, 1, 6],
+                                       ancestral=["A", "t", ".", "G", ""])
     # site 1: ancestral = REF, derived = ALT (3); site 2: ancestral = ALT, derived = REF (10-4);
     # site 3 missing, site 4 neither allele, site 5 empty: dropped
     assert list(an) == [10, 10]
@@ -84,3 +84,15 @@ def test_mutation_rate_outside_the_plausible_range_draws_a_warning():
     assert "per site per generation" in mutation_rate_warning(cfg)
     assert mutation_rate_warning({**cfg, "species": {"mutation_rate": 1e-8}}) is None
     assert mutation_rate_warning({"analyses": ["pca"], "species": {"mutation_rate": 1e-5}}) is None
+
+
+# ---- site parsing and breakpoints ---------------------------------------------------------
+def test_a_site_without_allele_counts_is_refused_with_a_clear_message(tmp_path):
+    text = "100\tA\tG\t20\t3\n200\tC\tT\t.\t.\n"
+    with pytest.raises(SystemExit, match="site 200 has no AN/AC"):
+        stairway.parse_sites(text, tmp_path / "chr1.bcf")
+
+
+def test_breakpoints_used_are_capped_at_n_minus_two():
+    # n = 20: the default quartiles of n-1 are 4, 9, 14, 19; Stairway uses at most 18
+    assert [stairway.breakpoints(k, 20) for k in stairway.default_nrand(20)] == [4, 9, 14, 18]
