@@ -33,6 +33,7 @@ PROFILE_DEFAULTS = {
     "panmixia": {},
     "xpehh": {},
     "windowed_fst_dxy": {},
+    "baypass": {},
     "ld_decay": {"maf": 0.10},
 }
 

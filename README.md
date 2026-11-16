@@ -86,6 +86,17 @@ Each Stairway Plot training call (input x number of breakpoints) is its own
 single-threaded job: 800 per group by default (200 inputs, 4 numbers of breakpoints),
 each a fraction of a second to a few minutes depending on n.
 
+The BayPass tests run the real binary (BayPass 3.1) named in `MOIRA_BAYPASS`, with
+a shortened MCMC; they are skipped otherwise:
+
+```
+MOIRA_BAYPASS=/path/to/g_baypass pytest tests/test_baypass_workflow.py
+```
+
+BayPass estimates one Omega matrix (one job), then runs each slice of
+`params.baypass.snps_per_job` SNPs as its own job of `params.baypass.threads`
+threads with Omega fixed.
+
 The panmixia test runs, per pair of groups, one job for the observed labelling and
 its block bootstrap plus one job per `params.panmixia.permutations_per_job`
 permutations: 11 jobs per pair by default (1000 permutations in shares of 100).

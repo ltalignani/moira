@@ -140,6 +140,20 @@ analyses: []        # e.g. [pca, localpca, fst, gone2]; optional module pong (wi
 #     use_mask: true        # on the global callable mask; Dxy per callable base of the window span
 #     chromosomes: []       # default: all autosomes
 #     region_set: null
+#   baypass:              # needs tools.baypass; core model, every contrast once in the contrast matrix
+#     omega_region_set: null  # regions for the shared Omega; null: analysed chromosomes minus `inversions`
+#     omega_thin_bp: 1000   # Omega SNPs at least this far apart
+#     min_maf: 0.01         # pooled over the groups; every group needs at least one called allele
+#     snps_per_job: 50000   # consecutive SNPs per BayPass run (Omega fixed), seeds derived from `seed`
+#     threads: 8            # per BayPass run
+#     nval: 1000
+#     thin: 20
+#     burnin: 5000
+#     npilot: 20
+#     pilotlength: 500
+#     use_mask: true        # on the global callable mask
+#     chromosomes: []       # default: all autosomes
+#     region_set: null
 seed: 42
 # dashboard: true    # results/<dataset>/dashboard.html, one offline page with every figure and
 #                    # table (adds the PNG format to figures.formats); false turns it off

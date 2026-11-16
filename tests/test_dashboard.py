@@ -140,11 +140,11 @@ def test_an_absent_optional_source_is_left_out(dash):
 def test_an_optional_source_that_appears_rebuilds_the_page(run_snakemake, synthetic, tmp_path):
     """Also: warnings emitted anywhere while the workflow is read reach the page
     (an enabled analysis without rules is warned about after every rule file)."""
-    cfg, p = make_cfg(tmp_path, synthetic, analyses=["pca", "baypass"])
+    cfg, p = make_cfg(tmp_path, synthetic, analyses=["pca", "mcp_server"])
     assert run_snakemake(p).returncode == 0
     page = results(cfg) / "dashboard.html"
     warnings = html.unescape(page.read_text().split('id="warnings"', 1)[1])
-    assert "analysis 'baypass' is enabled but has no rule yet" in warnings
+    assert "analysis 'mcp_server' is enabled but has no rule yet" in warnings
     assert "figures.formats has no png" in warnings
     report = results(cfg) / "validation" / "report.tsv"
     report.parent.mkdir(parents=True, exist_ok=True)

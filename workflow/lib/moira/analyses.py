@@ -15,7 +15,7 @@ CATEGORIES: dict[str, str] = {"structure": "Structure", "diversity": "Diversity"
                               "selection": "Selection", "ai": "AI report", "control": "Control"}
 
 # Analyses that have rules in the workflow so far; enabling any other only warns.
-IMPLEMENTED: set[str] = {"pca", "localpca", "admixture", "pi_theta_tajima", "fst", "doubletons", "roh", "ld_decay", "pong", "gone2", "stairway_plot", "panmixia", "h12", "xpehh", "windowed_fst_dxy"}
+IMPLEMENTED: set[str] = {"pca", "localpca", "admixture", "pi_theta_tajima", "fst", "doubletons", "roh", "ld_decay", "pong", "gone2", "stairway_plot", "panmixia", "h12", "xpehh", "windowed_fst_dxy", "baypass"}
 
 ANALYSES: dict[str, dict] = {
     # structure
@@ -39,7 +39,7 @@ ANALYSES: dict[str, dict] = {
     "h12": {"category": "selection", "mask_scope": "group", "small_groups": "skip"},
     "xpehh": {"category": "selection", "mask_scope": "global", "small_groups": "skip"},
     "windowed_fst_dxy": {"category": "selection", "mask_scope": "global", "small_groups": "skip"},
-    "baypass": {"category": "selection", "mask_scope": "global", "small_groups": "skip"},
+    "baypass": {"category": "selection", "mask_scope": "global", "small_groups": "skip", "tools": ["baypass"]},
     "selection_annotation": {"category": "selection", "needs": ["input.annotation"]},
     # optional layers
     "ai_report": {"category": "ai", "needs": ["ai.provider"]},

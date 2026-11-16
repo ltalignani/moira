@@ -5,6 +5,7 @@ import copy
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import yaml
@@ -134,8 +135,9 @@ def check_tools(cfg: dict) -> list[str]:
             errors.append(f"tools.{tool}: binary not found at {path}")
             continue
         try:
-            subprocess.run([str(path)], capture_output=True, timeout=timeout, stdin=subprocess.DEVNULL,
-                           check=False)  # any exit status: the binary only has to respond
+            with tempfile.TemporaryDirectory() as scratch:  # some binaries write a log where they start
+                subprocess.run([str(path)], capture_output=True, timeout=timeout, stdin=subprocess.DEVNULL,
+                               cwd=scratch, check=False)  # any exit status: the binary only has to respond
         except subprocess.TimeoutExpired:
             errors.append(f"tools.{tool}: binary at {path} did not respond within {timeout} s")
         except OSError as exc:

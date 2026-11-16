@@ -1,5 +1,5 @@
-# Selection: H12 per group in fixed SNP windows (phased data); XP-EHH (phased data) and
-# windowed Fst/Dxy per contrast.
+# Selection: H12 per group in fixed SNP windows (phased data); XP-EHH (phased data),
+# windowed Fst/Dxy per contrast; BayPass with one shared Omega.
 from moira import h12 as moira_h12
 from moira.figures import figure_name
 
@@ -290,3 +290,211 @@ rule selection_windowed_fst_dxy_figures:
     shell:
         "python {params.script:q} plot --config-json {params.cfg:q} --contrasts {params.contrasts:q} "
         "--tables {input.tables:q} --colors {input.colors:q} --figdir {params.figdir:q} 2> {log:q}"
+
+
+# ---- BayPass: one Omega shared by every chromosome, slices of SNPs as jobs -----------------------
+from moira import baypass as moira_baypass
+
+BAYPASS_DIR = RESULTS / "selection" / "baypass"
+BAYPASS_WORK = SCRATCH / "baypass"
+BAYPASS_SCRIPT = Path(workflow.basedir) / "scripts" / "selection_baypass.py"
+_baypass = moira_baypass.ANALYSIS.settings(config)
+BAYPASS_GROUPS, BAYPASS_CONTRASTS, BAYPASS_CHROMS, BAYPASS_FIGURES = [], [], [], []
+
+if enable_analysis("baypass", moira_baypass):
+    _policy = moira_groups.group_policy("baypass", GROUPS, config["min_group_size"])
+    BAYPASS_GROUPS = [g for g in GROUPS if _policy[g] != "skip"]
+    BAYPASS_CHROMS = moira_baypass.ANALYSIS.chromosomes(config)
+    if len(BAYPASS_GROUPS) < 2:
+        warn("baypass: fewer than 2 groups reach the minimum group size; no BayPass run")
+        BAYPASS_GROUPS = []
+    else:
+        BAYPASS_CONTRASTS = moira_baypass.contrast_matrix(BAYPASS_GROUPS)[0]
+        BAYPASS_FIGURES = figure_files(BAYPASS_DIR / "figures", [
+            *(figure_name("baypass", "xtx", c) for c in BAYPASS_CHROMS),
+            *(figure_name("baypass", "c2", c) for c in BAYPASS_CONTRASTS), figure_name("baypass", "omega")])
+        TARGETS += [BAYPASS_DIR / "xtx.tsv", *(BAYPASS_DIR / f"{c}.c2.tsv" for c in BAYPASS_CONTRASTS),
+                    *BAYPASS_FIGURES]
+    dashboard_entry("baypass", "BayPass (core model, one Omega for every chromosome)", BAYPASS_FIGURES,
+                    [BAYPASS_DIR / "omega.tsv", BAYPASS_DIR / "xtx.tsv",
+                     *(BAYPASS_DIR / f"{c}.c2.tsv" for c in BAYPASS_CONTRASTS)] if BAYPASS_GROUPS else [],
+                    _baypass, ["shared-baypass-covariance", "derived-seeds"])
+
+BAYPASS_INPUTS = {
+    "zarr": [STAGES / "profile" / _baypass["profile"] / f"{c}.zarr" for c in BAYPASS_CHROMS],
+    "samples": CHECK_DIR / "samples.tsv",
+}
+
+
+rule selection_baypass_omega:
+    input:
+        **BAYPASS_INPUTS,
+    output:
+        matrix=BAYPASS_DIR / "omega_mat_omega.out",
+        table=BAYPASS_DIR / "omega.tsv",
+        contrasts=BAYPASS_DIR / "contrasts.txt",
+    params:
+        cfg=cfg_json("params", "regions", "inversions", "seed", analysis="baypass"),
+        script=BAYPASS_SCRIPT,
+        binary=(config.get("tools") or {}).get("baypass", ""),
+        groups=BAYPASS_GROUPS,
+        chroms=BAYPASS_CHROMS,
+        workdir=BAYPASS_WORK / "omega",
+    log:
+        RESULTS / "logs" / "selection_baypass_omega.log",
+    threads: _baypass["threads"]
+    resources:
+        mem_mb=attempt_mem(8000),
+    benchmark:
+        RESULTS / "benchmarks" / "selection_baypass_omega.tsv"
+    conda:
+        "../envs/python-popgen.yaml"
+    shell:
+        "python {params.script:q} omega --config-json {params.cfg:q} --groups {params.groups:q} "
+        "--binary {params.binary:q} --threads {threads} --workdir {params.workdir:q} --zarrs {input.zarr:q} "
+        "--chroms {params.chroms} --samples {input.samples:q} --matrix {output.matrix:q} "
+        "--table {output.table:q} --contrasts {output.contrasts:q} 2> {log:q}"
+
+
+checkpoint selection_baypass_split:
+    input:
+        zarr=STAGES / "profile" / _baypass["profile"] / "{chrom}.zarr",
+        samples=CHECK_DIR / "samples.tsv",
+    output:
+        directory(BAYPASS_WORK / "slices" / "{chrom}"),
+    params:
+        cfg=cfg_json("params", "regions", analysis="baypass"),
+        script=BAYPASS_SCRIPT,
+        groups=BAYPASS_GROUPS,
+    log:
+        RESULTS / "logs" / "selection_baypass_split" / "{chrom}.log",
+    conda:
+        "../envs/python-popgen.yaml"
+    threads: 1
+    resources:
+        mem_mb=attempt_mem(8000),
+    benchmark:
+        RESULTS / "benchmarks" / "selection_baypass_split" / "{chrom}.tsv"
+    shell:
+        "python {params.script:q} split --config-json {params.cfg:q} --groups {params.groups:q} "
+        "--zarr {input.zarr:q} --chrom {wildcards.chrom} --samples {input.samples:q} --outdir {output:q} "
+        "2> {log:q}"
+
+
+rule selection_baypass_run:
+    input:
+        geno=BAYPASS_WORK / "slices" / "{chrom}" / "s{k}.geno",
+        omega=BAYPASS_DIR / "omega_mat_omega.out",
+        contrasts=BAYPASS_DIR / "contrasts.txt",
+    output:
+        xtx=BAYPASS_WORK / "runs" / "{chrom}" / "s{k}" / "slice_summary_pi_xtx.out",
+        c2=BAYPASS_WORK / "runs" / "{chrom}" / "s{k}" / "slice_summary_contrast.out",
+    params:
+        cfg=cfg_json("params", "seed", analysis="baypass"),
+        script=BAYPASS_SCRIPT,
+        binary=(config.get("tools") or {}).get("baypass", ""),
+        groups=BAYPASS_GROUPS,
+        workdir=lambda wc: BAYPASS_WORK / "runs" / wc.chrom / f"s{wc.k}",
+    wildcard_constraints:
+        k=r"\d+",
+    log:
+        RESULTS / "logs" / "selection_baypass_run" / "{chrom}.s{k}.log",
+    conda:
+        "../envs/python-popgen.yaml"
+    threads: _baypass["threads"]
+    resources:
+        mem_mb=attempt_mem(4000),
+    benchmark:
+        RESULTS / "benchmarks" / "selection_baypass_run" / "{chrom}.s{k}.tsv"
+    shell:
+        "python {params.script:q} run --config-json {params.cfg:q} --groups {params.groups:q} "
+        "--binary {params.binary:q} --threads {threads} --workdir {params.workdir:q} --geno {input.geno:q} "
+        "--omega {input.omega:q} --contrasts {input.contrasts:q} --chrom {wildcards.chrom} --slice {wildcards.k} "
+        "2> {log:q}"
+
+
+def baypass_slices(wildcards):
+    """The slice numbers of a chromosome, known once its split has run."""
+    outdir = checkpoints.selection_baypass_split.get(chrom=wildcards.chrom).output[0]
+    return sorted(int(p.stem[1:]) for p in Path(outdir).glob("s*.geno"))
+
+
+rule selection_baypass_gather_chromosome:
+    input:
+        slices=BAYPASS_WORK / "slices" / "{chrom}",
+        runs=lambda wc: [BAYPASS_WORK / "runs" / wc.chrom / f"s{k}" / "slice_summary_pi_xtx.out"
+                         for k in baypass_slices(wc)],
+    output:
+        xtx=BAYPASS_DIR / "chromosomes" / "{chrom}.xtx.tsv",
+        c2=BAYPASS_DIR / "chromosomes" / "{chrom}.c2.tsv",
+    params:
+        script=BAYPASS_SCRIPT,
+        groups=BAYPASS_GROUPS,
+        positions=lambda wc: [BAYPASS_WORK / "slices" / wc.chrom / f"s{k}.pos" for k in baypass_slices(wc)],
+        rundirs=lambda wc: [BAYPASS_WORK / "runs" / wc.chrom / f"s{k}" for k in baypass_slices(wc)],
+    log:
+        RESULTS / "logs" / "selection_baypass_gather_chromosome" / "{chrom}.log",
+    conda:
+        "../envs/python-popgen.yaml"
+    threads: 1
+    resources:
+        mem_mb=attempt_mem(2000),
+    benchmark:
+        RESULTS / "benchmarks" / "selection_baypass_gather_chromosome" / "{chrom}.tsv"
+    shell:
+        "python {params.script:q} gather-chrom --groups {params.groups:q} --chrom {wildcards.chrom} "
+        "--positions {params.positions:q} --rundirs {params.rundirs:q} --xtx {output.xtx:q} --c2 {output.c2:q} "
+        "2> {log:q}"
+
+
+rule selection_baypass_gather:
+    input:
+        xtx=[BAYPASS_DIR / "chromosomes" / f"{c}.xtx.tsv" for c in BAYPASS_CHROMS],
+        c2=[BAYPASS_DIR / "chromosomes" / f"{c}.c2.tsv" for c in BAYPASS_CHROMS],
+    output:
+        BAYPASS_DIR / "xtx.tsv",
+        [BAYPASS_DIR / f"{c}.c2.tsv" for c in BAYPASS_CONTRASTS],
+    params:
+        script=BAYPASS_SCRIPT,
+        groups=BAYPASS_GROUPS,
+        outdir=BAYPASS_DIR,
+    log:
+        RESULTS / "logs" / "selection_baypass_gather.log",
+    conda:
+        "../envs/python-popgen.yaml"
+    threads: 1
+    resources:
+        mem_mb=attempt_mem(2000),
+    benchmark:
+        RESULTS / "benchmarks" / "selection_baypass_gather.tsv"
+    shell:
+        "python {params.script:q} gather --groups {params.groups:q} --xtx {input.xtx:q} --c2 {input.c2:q} "
+        "--outdir {params.outdir:q} 2> {log:q}"
+
+
+rule selection_baypass_figures:
+    input:
+        xtx=BAYPASS_DIR / "xtx.tsv",
+        c2=[BAYPASS_DIR / f"{c}.c2.tsv" for c in BAYPASS_CONTRASTS],
+        omega=BAYPASS_DIR / "omega.tsv",
+        colors=FIG_DIR / "colors.tsv",
+    output:
+        BAYPASS_FIGURES,
+    params:
+        cfg=cfg_json("params", "figures", "input", "genome", analysis="baypass"),
+        script=BAYPASS_SCRIPT,
+        groups=BAYPASS_GROUPS,
+        outdir=BAYPASS_DIR,
+        figdir=BAYPASS_DIR / "figures",
+    log:
+        RESULTS / "logs" / "selection_baypass_figures.log",
+    conda:
+        "../envs/python-popgen.yaml"
+    threads: 1
+    resources:
+        mem_mb=attempt_mem(4000),
+    benchmark:
+        RESULTS / "benchmarks" / "selection_baypass_figures.tsv"
+    shell:
+        "python {params.script:q} plot --config-json {params.cfg:q} --groups {params.groups:q} "
+        "--outdir {params.outdir:q} --colors {input.colors:q} --figdir {params.figdir:q} 2> {log:q}"

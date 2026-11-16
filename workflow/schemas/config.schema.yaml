@@ -173,6 +173,7 @@ properties:
     properties:
       gone2: {type: string, minLength: 1}
       admixture: {type: string, minLength: 1}
+      baypass: {type: string, minLength: 1}
       check_timeout_s: {type: number, exclusiveMinimum: 0, default: 10}
   ai:
     type: object

@@ -24,7 +24,7 @@ why, and how the two are compared instead of numerically.
 **What:** each LD pair is computed on the individuals genotyped at both SNPs. **Why:** the legacy Rogers-Huff call read missing genotypes (-1) as allele counts. **Compare:** curve shape; differences grow with missingness.
 
 ## shared-baypass-covariance
-**What:** one covariance matrix (Omega) estimated once on a thinned genome-wide set and reused per chromosome. **Why:** per-chromosome matrices were dominated by an inversion. **Compare:** correlation of contrast statistics.
+**What:** one covariance matrix (Omega) estimated once on a thinned genome-wide set (in `params.baypass.omega_region_set`, or the analysed chromosomes minus the declared inversions) and reused for every chromosome, each cut into slices of SNPs run with Omega fixed. **Why:** per-chromosome matrices were dominated by an inversion. **Compare:** correlation of contrast statistics.
 
 ## permutation-panmixia
 **What:** the panmixia test permutes group labels to build its null. **Why:** the legacy bootstrap "null" was degenerate (p of 0.50 regardless of data). **Compare:** direction of the conclusion only.
