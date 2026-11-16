@@ -30,6 +30,7 @@ PROFILE_DEFAULTS = {
     "localpca": {"maf": 0.01},
     "fst": {},
     "doubletons": {},
+    "panmixia": {},
     "ld_decay": {"maf": 0.10},
 }
 

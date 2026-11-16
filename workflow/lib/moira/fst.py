@@ -33,18 +33,6 @@ def validate(cfg: dict) -> None:
     params.raise_if(ANALYSIS.problems(cfg, positive=("block_variants",)))
 
 
-def computed_contrasts(contrasts: list[str], groups: list[str]) -> list[str]:
-    """Fst is symmetric: of the contrasts A_vs_B and B_vs_A between kept groups,
-    only A_vs_B with A before B is computed; the matrices give both directions."""
-    kept = set(groups)
-    out = []
-    for c in contrasts:
-        a, b = c.split("_vs_")
-        if a in kept and b in kept and a < b:
-            out.append(c)
-    return out
-
-
 def allele_counts(cfg: dict, zarrs: list[Path], chroms: list[str], samples_tsv: Path,
                   groups: tuple[str, str], block: int = 50_000) -> tuple[np.ndarray, np.ndarray]:
     """Reference and alternate allele counts of each group at every site (biallelic

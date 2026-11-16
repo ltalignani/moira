@@ -109,6 +109,16 @@ analyses: []        # e.g. [pca, localpca, fst, gone2]; optional module pong (wi
 #     use_mask: true        # on the group's callable mask; L is the group's callable length
 #     chromosomes: []       # default: all autosomes
 #     region_set: null
+#   panmixia:             # every pair of groups, each once; null built by permuting group labels
+#     projection: null      # map of group to chromosomes after projection, e.g. {popA: 80, popB: 60};
+#                           # groups left out: the largest n keeping 90% of the pair's polymorphic sites
+#     permutations: 1000    # p = (1 + permutations at least as large) / (1 + permutations)
+#     permutations_per_job: 100 # one job per share (seeds derived from `seed`, pair and share)
+#     bootstrap_replicates: 200 # block bootstrap: interval on the observed statistic only
+#     block_size: 500000    # bases per bootstrap block
+#     use_mask: true        # on the global callable mask
+#     chromosomes: []       # default: all autosomes
+#     region_set: null
 seed: 42
 # dashboard: true    # results/<dataset>/dashboard.html, one offline page with every figure and
 #                    # table (adds the PNG format to figures.formats); false turns it off

@@ -76,6 +76,10 @@ _Avoid_: automated enrichment
 The counts of polymorphic sites by number of copies of an allele within a population group, after projection; folded (minor allele) unless the raw VCF names an ancestral allele, then unfolded (derived allele).
 _Avoid_: allele frequency histogram, AFS
 
+**Joint site frequency spectrum**:
+The counts of polymorphic sites by number of copies of an allele in each of two population groups at once, after projection; folded on the minor allele of the two groups together. Compared with its panmictic expectation (the copies of each site shared out at random between the two groups) by the panmixia test.
+_Avoid_: 2D SFS, two-population AFS
+
 **Projection**:
 Reducing every site of a population group to the same number of chromosomes, so that sites with missing genotypes keep their place in the site frequency spectrum.
 _Avoid_: downsampling, subsampling

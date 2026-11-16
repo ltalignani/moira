@@ -73,6 +73,18 @@ def contrasts(groups) -> list[str]:
     return [f"{a}_vs_{b}" for a, b in permutations(sorted(groups), 2)]
 
 
+def symmetric_contrasts(contrasts: list[str], groups: list[str]) -> list[str]:
+    """For a symmetric analysis: of the contrasts A_vs_B and B_vs_A between kept
+    groups, only A_vs_B with A before B."""
+    kept = set(groups)
+    out = []
+    for c in contrasts:
+        a, b = c.split("_vs_")
+        if a in kept and b in kept and a < b:
+            out.append(c)
+    return out
+
+
 def group_policy(analysis: str, groups: dict[str, list[str]], min_size: int) -> dict[str, str]:
     """Per group: 'run', 'warn' (runs with a warning) or 'skip' for an analysis."""
     mode = ANALYSES[analysis].get("small_groups")

@@ -86,6 +86,10 @@ Each Stairway Plot training call (input x number of breakpoints) is its own
 single-threaded job: 800 per group by default (200 inputs, 4 numbers of breakpoints),
 each a fraction of a second to a few minutes depending on n.
 
+The panmixia test runs, per pair of groups, one job for the observed labelling and
+its block bootstrap plus one job per `params.panmixia.permutations_per_job`
+permutations: 11 jobs per pair by default (1000 permutations in shares of 100).
+
 The optional pong module (`pong` in `analyses`, with `admixture`) needs pong, which
 requires numpy < 2: the workflow runs it in its own conda environment, and its
 test builds a virtual environment once into `tests/.data/pong` (network access

@@ -22,7 +22,6 @@ import argparse
 import hashlib
 import io
 import json
-import math
 import os
 import re
 import shutil
@@ -40,6 +39,7 @@ from .genotypes import in_regions
 from .inputcheck import chromosome_lengths
 from .mask import load_bool_array
 from .seeds import derive_seed, global_seed
+from .sfs import choose_projection, project
 from .tables import read_tsv, write_tsv
 
 DEFAULTS = {"projection": None, "pct_training": 0.67, "ninput": 200, "nrand": None, "smallest_bin": 1,
@@ -48,7 +48,6 @@ DEFAULTS = {"projection": None, "pct_training": 0.67, "ninput": 200, "nrand": No
             "install_dir": None}
 ANALYSIS = params.Analysis("stairway_plot", DEFAULTS)
 
-KEEP_FRACTION = 0.9  # default projection: the largest n keeping this share of polymorphic sites
 MIN_PROJECTION = 5  # below, the quartiles of n-1 collide (or reach 0)
 QUARTILES = 4  # default numbers of breakpoints: the quartiles of n-1
 TIME_SCALES = ("log", "linear")
@@ -140,37 +139,6 @@ def polarize(ref, alt, an, ac, ancestral) -> tuple[np.ndarray, np.ndarray, int]:
             keep_an.append(n)
             derived_count.append(n - c)
     return np.asarray(keep_an, dtype="i8"), np.asarray(derived_count, dtype="i8"), len(ref) - len(keep_an)
-
-
-def choose_projection(an, fraction: float = KEEP_FRACTION) -> int:
-    """The largest n such that at least `fraction` of the sites have n or more
-    called chromosomes."""
-    ordered = sorted(an, reverse=True)
-    k = math.ceil(fraction * len(ordered) - 1e-9)
-    return int(ordered[max(k, 1) - 1])
-
-
-def project(an, count, n: int) -> np.ndarray:
-    """Expected SFS (bins 0..n) after projecting each site, `count` copies of the
-    allele among `an` chromosomes, to n chromosomes (hypergeometric); sites with
-    an < n are dropped."""
-    an, count = np.asarray(an, dtype="i8"), np.asarray(count, dtype="i8")
-    keep = an >= n
-    out = np.zeros(n + 1)
-    if not keep.any():
-        return out
-    pairs, counts = np.unique(np.column_stack([an[keep], count[keep]]), axis=0, return_counts=True)
-    logfact = np.concatenate([[0.0], np.cumsum(np.log(np.arange(1, int(pairs[:, 0].max()) + 1)))])
-
-    def logcomb(a, b):
-        return logfact[a] - logfact[b] - logfact[a - b]
-
-    k = np.arange(n + 1)
-    for (total, hits), c in zip(pairs, counts):
-        ok = (k <= hits) & (n - k <= total - hits)
-        kk = k[ok]
-        out[kk] += c * np.exp(logcomb(hits, kk) + logcomb(total - hits, n - kk) - logcomb(total, n))
-    return out
 
 
 def fold(bins, n: int) -> list:

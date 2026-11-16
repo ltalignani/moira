@@ -110,7 +110,7 @@ _fst = moira_fst.ANALYSIS.settings(config)
 if enable_analysis("fst", moira_fst):
     _policy = moira_groups.group_policy("fst", GROUPS, config["min_group_size"])
     FST_GROUPS = [g for g in GROUPS if _policy[g] != "skip"]
-    FST_PAIRS = moira_fst.computed_contrasts(CONTRASTS, FST_GROUPS)
+    FST_PAIRS = moira_groups.symmetric_contrasts(CONTRASTS, FST_GROUPS)
     FST_CHROMS = moira_fst.ANALYSIS.chromosomes(config)
     if not FST_PAIRS:
         warn("fst: fewer than 2 groups reach the minimum group size; no Fst computed")

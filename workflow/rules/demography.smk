@@ -1,8 +1,9 @@
 # Demography: GONE2 (block bootstrap or independent runs) and its robustness statistic G;
-# Stairway Plot 2 (Ne from the site frequency spectrum).
+# Stairway Plot 2 (Ne from the site frequency spectrum); panmixia test between group pairs.
 import shlex
 
 from moira import gone2 as moira_gone2
+from moira import panmixia as moira_panmixia
 from moira import stairway as moira_stairway
 
 GONE2_DIR = RESULTS / "demography" / "gone2"
@@ -452,3 +453,143 @@ rule demography_stairway_figures:
         "python {params.script:q} plot --config-json {params.cfg:q} --groups {params.groups} "
         "--summaries {input.summaries:q} --spectra {input.spectra:q} --colors {input.colors:q} "
         "--figdir {params.figdir:q} 2> {log:q}"
+
+
+# ---- Panmixia test (permutation of group labels) ------------------------------------------------
+# One job per pair for the observed labelling and its block bootstrap, one per share of
+# the permutations; the gather step writes the summary and the null tables.
+PANMIXIA_DIR = RESULTS / "demography" / "panmixia"
+PANMIXIA_SCRIPT = Path(workflow.basedir) / "scripts" / "demography_panmixia.py"
+_panmixia = moira_panmixia.ANALYSIS.settings(config)
+PANMIXIA_CHUNKS = moira_panmixia.n_chunks(config)
+PANMIXIA_PAIRS, PANMIXIA_CHROMS, PANMIXIA_FIGURES = [], [], []
+
+if enable_analysis("panmixia", moira_panmixia):
+    _policy = moira_groups.group_policy("panmixia", GROUPS, config["min_group_size"])
+    PANMIXIA_PAIRS = moira_groups.symmetric_contrasts(CONTRASTS, [g for g in GROUPS if _policy[g] != "skip"])
+    PANMIXIA_CHROMS = moira_panmixia.ANALYSIS.chromosomes(config)
+    if PANMIXIA_PAIRS:
+        PANMIXIA_FIGURES = figure_files(PANMIXIA_DIR / "figures", [
+            f"panmixia_{what}_{c}" for c in PANMIXIA_PAIRS for what in ("null", "comparison", "residuals")])
+        TARGETS += [PANMIXIA_DIR / "panmixia.tsv", *PANMIXIA_FIGURES]
+    else:
+        warn("panmixia: fewer than 2 groups reach the minimum group size; no panmixia test")
+    dashboard_entry("panmixia", "Panmixia test (permutation of group labels)", PANMIXIA_FIGURES,
+                    [PANMIXIA_DIR / "panmixia.tsv"] if PANMIXIA_PAIRS else [], _panmixia,
+                    ["permutation-panmixia", "derived-seeds"])
+
+PANMIXIA_INPUTS = {
+    "zarr": [STAGES / "profile" / _panmixia["profile"] / f"{c}.zarr" for c in PANMIXIA_CHROMS],
+    "samples": CHECK_DIR / "samples.tsv",
+}
+
+
+rule demography_panmixia_observed:
+    input:
+        **PANMIXIA_INPUTS,
+    output:
+        row=PANMIXIA_DIR / "pairs" / "{contrast}.observed.tsv",
+        spectrum=PANMIXIA_DIR / "{contrast}.spectrum.tsv",
+    params:
+        cfg=cfg_json("params", "regions", "seed", analysis="panmixia"),
+        script=PANMIXIA_SCRIPT,
+        chroms=PANMIXIA_CHROMS,
+    wildcard_constraints:
+        contrast="|".join(re.escape(c) for c in PANMIXIA_PAIRS) or "^$",
+    log:
+        RESULTS / "logs" / "demography_panmixia_observed" / "{contrast}.log",
+    conda:
+        "../envs/python-popgen.yaml"
+    threads: 1
+    resources:
+        mem_mb=attempt_mem(4000),
+    benchmark:
+        RESULTS / "benchmarks" / "demography_panmixia_observed" / "{contrast}.tsv"
+    shell:
+        "python {params.script:q} observed --config-json {params.cfg:q} --zarrs {input.zarr:q} "
+        "--chroms {params.chroms} --samples {input.samples:q} --contrast {wildcards.contrast:q} "
+        "--out-row {output.row:q} --out-spectrum {output.spectrum:q} 2> {log:q}"
+
+
+rule demography_panmixia_permute:
+    input:
+        **PANMIXIA_INPUTS,
+        observed=PANMIXIA_DIR / "pairs" / "{contrast}.observed.tsv",
+    output:
+        PANMIXIA_DIR / "pairs" / "{contrast}.null{chunk}.tsv",
+    params:
+        cfg=cfg_json("params", "regions", "seed", analysis="panmixia"),
+        script=PANMIXIA_SCRIPT,
+        chroms=PANMIXIA_CHROMS,
+    wildcard_constraints:
+        contrast="|".join(re.escape(c) for c in PANMIXIA_PAIRS) or "^$",
+        chunk=r"\d+",
+    log:
+        RESULTS / "logs" / "demography_panmixia_permute" / "{contrast}_{chunk}.log",
+    conda:
+        "../envs/python-popgen.yaml"
+    threads: 1
+    resources:
+        mem_mb=attempt_mem(4000),
+    benchmark:
+        RESULTS / "benchmarks" / "demography_panmixia_permute" / "{contrast}_{chunk}.tsv"
+    shell:
+        "python {params.script:q} permute --config-json {params.cfg:q} --zarrs {input.zarr:q} "
+        "--chroms {params.chroms} --samples {input.samples:q} --contrast {wildcards.contrast:q} "
+        "--chunk {wildcards.chunk} --observed {input.observed:q} --out {output:q} 2> {log:q}"
+
+
+rule demography_panmixia_gather:
+    input:
+        [PANMIXIA_DIR / "pairs" / f"{c}.observed.tsv" for c in PANMIXIA_PAIRS],
+        [PANMIXIA_DIR / "pairs" / f"{c}.null{k}.tsv" for c in PANMIXIA_PAIRS
+         for k in range(1, PANMIXIA_CHUNKS + 1)],
+    output:
+        summary=PANMIXIA_DIR / "panmixia.tsv",
+        nulls=[PANMIXIA_DIR / f"{c}.null.tsv" for c in PANMIXIA_PAIRS],
+    params:
+        script=PANMIXIA_SCRIPT,
+        contrasts=PANMIXIA_PAIRS,
+        pairdir=PANMIXIA_DIR / "pairs",
+        outdir=PANMIXIA_DIR,
+        chunks=PANMIXIA_CHUNKS,
+    log:
+        RESULTS / "logs" / "demography_panmixia_gather.log",
+    conda:
+        "../envs/python-popgen.yaml"
+    threads: 1
+    resources:
+        mem_mb=attempt_mem(1000),
+    benchmark:
+        RESULTS / "benchmarks" / "demography_panmixia_gather.tsv"
+    shell:
+        "python {params.script:q} gather --contrasts {params.contrasts:q} --pairdir {params.pairdir:q} "
+        "--outdir {params.outdir:q} --chunks {params.chunks} 2> {log:q}"
+
+
+rule demography_panmixia_figures:
+    input:
+        summary=PANMIXIA_DIR / "panmixia.tsv",
+        nulls=[PANMIXIA_DIR / f"{c}.null.tsv" for c in PANMIXIA_PAIRS],
+        spectra=[PANMIXIA_DIR / f"{c}.spectrum.tsv" for c in PANMIXIA_PAIRS],
+        colors=FIG_DIR / "colors.tsv",
+    output:
+        PANMIXIA_FIGURES,
+    params:
+        cfg=cfg_json("figures"),
+        script=PANMIXIA_SCRIPT,
+        contrasts=PANMIXIA_PAIRS,
+        outdir=PANMIXIA_DIR,
+        figdir=PANMIXIA_DIR / "figures",
+    log:
+        RESULTS / "logs" / "demography_panmixia_figures.log",
+    conda:
+        "../envs/python-popgen.yaml"
+    threads: 1
+    resources:
+        mem_mb=attempt_mem(2000),
+    benchmark:
+        RESULTS / "benchmarks" / "demography_panmixia_figures.tsv"
+    shell:
+        "python {params.script:q} plot --config-json {params.cfg:q} --contrasts {params.contrasts:q} "
+        "--outdir {params.outdir:q} --colors {input.colors:q} --figdir {params.figdir:q} 2> {log:q}"
