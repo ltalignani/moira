@@ -14,7 +14,7 @@ def test_contrast_matrix_has_one_row_per_contrast_with_plus_one_for_the_first_gr
 
 def test_thinning_keeps_the_first_snp_then_the_next_one_far_enough():
     pos = np.array([100, 500, 1100, 1150, 2100, 2101, 5000])
-    assert baypass.thin(pos, 1000).tolist() == [True, False, True, False, True, False, True]
+    assert baypass.spaced_sites(pos, 1000).tolist() == [True, False, True, False, True, False, True]
 
 
 def test_omega_set_leaves_out_the_declared_inversions():

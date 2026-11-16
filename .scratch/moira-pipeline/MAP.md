@@ -49,7 +49,7 @@ A working local Snakemake pipeline, repo "moira" at /Users/loic/moira, GENERIC f
 ## Not yet specified
 
 - Multiple grouping columns at once. (Minimum group size: groups under 8 samples are problematic for some tests; default threshold 8, applied per test as decided in the canonical-method tickets.)
-- Region-level scatter for very long chromosomes (open if a dataset justifies it).
+- Region-level scatter for very long chromosomes (open if a dataset justifies it; BayPass alone runs slices of SNPs, decided in ticket 22).
 - Handling inversions (2La, 2Rb) as stratification of diversity and demography using the computed karyotype table (optional module).
 
 ## Out of scope

@@ -52,6 +52,10 @@ _Avoid_: AI analysis, auto-interpretation
 The user-supplied genotype file from which Moira derives every data stage.
 _Avoid_: input data, 0_Data
 
+**Phased VCF**:
+An optional user-supplied file of statistically phased genotypes (usually variants only), read only by the haplotype-based analyses; masks, groups and every other analysis still come from the raw VCF.
+_Avoid_: haplotype file, phased data (unqualified)
+
 **Validation**:
 Comparing a Moira rule's output with a reference result the user supplies, by class: A deterministic (numeric tolerance, failure is a bug until explained), B stochastic (statistical agreement, warning only), C intentional divergence (documented in the divergences register, never a failure).
 _Avoid_: test, sanity check

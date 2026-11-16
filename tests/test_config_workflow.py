@@ -136,7 +136,7 @@ def test_secret_looking_value_is_rejected_without_being_echoed(run_snakemake, tm
 
 def test_enabled_analysis_without_rule_warns_instead_of_silently_doing_nothing(run_snakemake, tmp_path, base_cfg):
     cfg = copy.deepcopy(base_cfg)
-    cfg["analyses"] = ["baypass"]
+    cfg["analyses"] = ["mcp_server"]
     res = dry(run_snakemake, write_cfg(tmp_path, cfg))
     assert res.returncode == 0
-    assert "'baypass' is enabled but has no rule yet" in (res.stdout + res.stderr)
+    assert "'mcp_server' is enabled but has no rule yet" in (res.stdout + res.stderr)

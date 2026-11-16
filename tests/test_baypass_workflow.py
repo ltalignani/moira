@@ -19,12 +19,14 @@ THIN_BP = 200
 SLICE = 300
 
 
-def make_cfg(tmp_path, dataset, binary=BINARY, **params):
+def make_cfg(tmp_path, dataset, binary=BINARY, regions=None, **params):
     cfg = yaml.safe_load(dataset["config"].read_text())
     cfg["paths"] = {"results": str(tmp_path / "r"), "scratch": str(tmp_path / "s")}
     cfg["analyses"] = ["baypass"]
     cfg["tools"] = {"baypass": binary}
     cfg["inversions"] = [INVERSION]
+    if regions:
+        cfg["regions"] = regions
     cfg["params"] = {"baypass": {"threads": 1, "nval": 50, "thin": 2, "burnin": 100, "npilot": 2, "pilotlength": 50,
                                  "omega_thin_bp": THIN_BP, "snps_per_job": SLICE, **params}}
     cfg["figures"] = {"dpi": 72, "formats": ["png"]}
@@ -43,8 +45,8 @@ def work_dir(cfg) -> Path:
     return Path(cfg["paths"]["scratch"]) / cfg["dataset"]["name"] / "baypass"
 
 
-def run(run_snakemake, dataset, tmp_path, *targets, **params):
-    cfg, path = make_cfg(tmp_path, dataset, **params)
+def run(run_snakemake, dataset, tmp_path, *targets, regions=None, **params):
+    cfg, path = make_cfg(tmp_path, dataset, regions=regions, **params)
     res = run_snakemake(path, *(str(out_dir(cfg) / t) for t in targets))
     assert res.returncode == 0, res.stdout + res.stderr
     return cfg
@@ -122,3 +124,13 @@ def test_a_missing_binary_stops_the_run_at_startup(run_snakemake, synthetic, tmp
     res = run_snakemake(path, "-n")
     assert res.returncode != 0
     assert "tools.baypass: binary not found" in res.stdout + res.stderr
+
+
+def test_a_named_omega_region_set_holds_every_omega_snp(run_snakemake, synthetic, tmp_path):
+    free = [{"chrom": "chr1", "start": 1, "end": 50_000}, {"chrom": "chr3", "start": 30_001, "end": 100_000}]
+    cfg = run(run_snakemake, synthetic, tmp_path, "omega.tsv", regions={"free": free}, omega_region_set="free")
+    sites = [line.split("\t") for line in (work_dir(cfg) / "omega" / "omega.pos").read_text().splitlines()]
+    assert len(sites) > 20
+    assert {c for c, _p in sites} == {"chr1", "chr3"}
+    for chrom, pos in sites:
+        assert any(r["chrom"] == chrom and r["start"] <= int(pos) <= r["end"] for r in free)

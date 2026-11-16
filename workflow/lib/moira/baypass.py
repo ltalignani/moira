@@ -7,10 +7,13 @@ minimum size, in alphabetical order. Sites kept: pooled minor allele
 frequency of at least `min_maf` and at least one called allele in every group.
 
 Omega is estimated once on a thinned genome-wide SNP set (at most one SNP every
-`omega_thin_bp` bases, the first kept, then the next one far enough), taken in
-`omega_region_set` if named, otherwise on the analysed chromosomes minus the
-declared inversions (an inversion would dominate the matrix; divergence
-shared-baypass-covariance). Each chromosome is then cut into slices of
+`omega_thin_bp` bases on each chromosome, its first SNP kept, then the next
+one far enough), taken in `omega_region_set` if named, otherwise on the
+analysed chromosomes minus the declared inversions (an inversion would
+dominate the matrix; divergence shared-baypass-covariance); the scan's own
+region set does not restrict it. The SNPs used are listed in omega.pos (in the
+Omega work directory) so the set can be checked. Groups are always taken in
+alphabetical order (count columns, contrast matrix, Omega table). Each chromosome is then cut into slices of
 `snps_per_job` consecutive SNPs, each slice one BayPass run with Omega fixed
 (-omegafile) and the contrast matrix (one row per contrast A_vs_B, A before B:
 +1 for A, -1 for B). Every run has its own seed derived from the global seed;
@@ -28,7 +31,7 @@ from pathlib import Path
 import numpy as np
 
 from . import params
-from .genotypes import group_columns, gt_blocks, in_regions, open_samples
+from .genotypes import group_columns, gt_blocks, open_samples
 from .groups import contrast_groups, symmetric_contrasts
 from .mask import read_samples
 from .seeds import derive_seed, global_seed
@@ -67,7 +70,7 @@ def contrast_matrix(groups: list[str]) -> tuple[list[str], list[list[int]]]:
     return contrasts, rows
 
 
-def thin(pos: np.ndarray, min_bp: int) -> np.ndarray:
+def spaced_sites(pos: np.ndarray, min_bp: int) -> np.ndarray:
     """The first SNP, then each next SNP at least `min_bp` bases after the last kept."""
     keep = np.zeros(len(pos), dtype=bool)
     last = None
@@ -107,14 +110,15 @@ def keep_sites(ac: np.ndarray, min_maf: float) -> np.ndarray:
 
 
 # ---- reading ------------------------------------------------------------------------------------
-def allele_counts(cfg: dict, zarr: Path, chrom: str, samples_tsv: Path,
-                  groups: list[str]) -> tuple[np.ndarray, np.ndarray]:
-    """(positions, allele counts sites x groups x (ref, alt)) of the kept sites."""
+def allele_counts(cfg: dict, zarr: Path, chrom: str, samples_tsv: Path, groups: list[str],
+                  regions: list[dict] | None) -> tuple[np.ndarray, np.ndarray]:
+    """(positions, allele counts sites x groups x (ref, alt)) of the kept sites
+    inside `regions` (all sites when None)."""
     s = ANALYSIS.settings(cfg)
     group_of = {c: g for _v, c, g in read_samples(samples_tsv)}
     idx = group_columns(open_samples(zarr), group_of, groups, zarr, "baypass")
     pos, acs = [], []
-    for p, gt in gt_blocks(zarr, chrom, ANALYSIS.regions(cfg)):
+    for p, gt in gt_blocks(zarr, chrom, regions):
         ac = np.stack([np.stack([(gt[:, ix] == 0).sum(axis=(1, 2)), (gt[:, ix] == 1).sum(axis=(1, 2))], axis=1)
                        for ix in idx], axis=1)
         k = keep_sites(ac, s["min_maf"])
@@ -125,9 +129,10 @@ def allele_counts(cfg: dict, zarr: Path, chrom: str, samples_tsv: Path,
     return np.concatenate(pos), np.concatenate(acs)
 
 
-def _write_counts(path: Path, ac: np.ndarray) -> None:
+def _write_lines(path: Path, lines) -> None:
+    path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("".join(line + "\n" for line in count_lines(ac)))
+    path.write_text("".join(f"{line}\n" for line in lines))
 
 
 # ---- BayPass runs -------------------------------------------------------------------------------
@@ -151,10 +156,11 @@ def omega(cfg: dict, binary: str, zarrs: list[Path], chroms: list[str], samples_
     regions = cfg["regions"][rs] if rs else None
     picked, sites = [], []
     for zarr, chrom in zip(zarrs, chroms):
-        pos, ac = allele_counts(cfg, zarr, chrom, samples_tsv, groups)
-        where = in_regions(pos, chrom, regions) if rs else outside_inversions(pos, chrom, cfg.get("inversions"))
-        pos, ac = pos[where], ac[where]
-        k = thin(pos, s["omega_thin_bp"])
+        pos, ac = allele_counts(cfg, zarr, chrom, samples_tsv, groups, regions)
+        if not rs:
+            where = outside_inversions(pos, chrom, cfg.get("inversions"))
+            pos, ac = pos[where], ac[where]
+        k = spaced_sites(pos, s["omega_thin_bp"])
         picked.append(ac[k])
         sites += [(chrom, int(p)) for p in pos[k]]
     ac = np.concatenate(picked) if picked else np.zeros((0, len(groups), 2))
@@ -166,8 +172,8 @@ def omega(cfg: dict, binary: str, zarrs: list[Path], chroms: list[str], samples_
     if workdir.exists():
         shutil.rmtree(workdir)
     workdir.mkdir(parents=True)
-    _write_counts(workdir / "omega.geno", ac)
-    (workdir / "omega.pos").write_text("".join(f"{c}\t{p}\n" for c, p in sites))
+    _write_lines(workdir / "omega.geno", count_lines(ac))
+    _write_lines(workdir / "omega.pos", (f"{c}\t{p}" for c, p in sites))
     _run(cfg, binary, workdir, "omega", derive_seed(global_seed(cfg), "baypass", "omega"), threads,
          "-countdatafile", "omega.geno")
     out_matrix.parent.mkdir(parents=True, exist_ok=True)
@@ -180,11 +186,11 @@ def omega(cfg: dict, binary: str, zarrs: list[Path], chroms: list[str], samples_
 def split(cfg: dict, zarr: Path, chrom: str, samples_tsv: Path, groups: list[str], outdir: Path) -> None:
     """Slices of the chromosome's kept SNPs: s{k}.geno (counts) and s{k}.pos."""
     s = ANALYSIS.settings(cfg)
-    pos, ac = allele_counts(cfg, zarr, chrom, samples_tsv, groups)
+    pos, ac = allele_counts(cfg, zarr, chrom, samples_tsv, groups, ANALYSIS.regions(cfg))
     outdir.mkdir(parents=True, exist_ok=True)
     for k, (lo, hi) in enumerate(slice_bounds(len(pos), s["snps_per_job"]), start=1):
-        _write_counts(outdir / f"s{k}.geno", ac[lo:hi])
-        (outdir / f"s{k}.pos").write_text("".join(f"{p}\n" for p in pos[lo:hi]))
+        _write_lines(outdir / f"s{k}.geno", count_lines(ac[lo:hi]))
+        _write_lines(outdir / f"s{k}.pos", pos[lo:hi])
     print(f"baypass: {chrom}: {len(pos)} SNPs in {len(slice_bounds(len(pos), s['snps_per_job']))} slices",
           file=sys.stderr)
 
@@ -208,8 +214,7 @@ def _read_output(path: Path) -> list[dict]:
 
 def write_contrasts(groups: list[str], out: Path) -> None:
     _contrasts, rows = contrast_matrix(groups)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text("".join(" ".join(str(v) for v in row) + "\n" for row in rows))
+    _write_lines(out, (" ".join(str(v) for v in row) for row in rows))
 
 
 def gather_chromosome(groups: list[str], chrom: str, slices: list[tuple[Path, Path]], out_xtx: Path,
@@ -242,52 +247,54 @@ def gather(groups: list[str], xtx_parts: list[Path], c2_parts: list[Path], outdi
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
-    o = sub.add_parser("omega")
-    s = sub.add_parser("split")
-    r = sub.add_parser("run")
-    for p in (o, s, r):
+    omega_p = sub.add_parser("omega")
+    split_p = sub.add_parser("split")
+    run_p = sub.add_parser("run")
+    for p in (omega_p, split_p, run_p):
         p.add_argument("--config-json", required=True)
         p.add_argument("--groups", nargs="+", required=True)
-    for p in (o, r):
+    for p in (omega_p, run_p):
         p.add_argument("--binary", required=True)
         p.add_argument("--threads", required=True, type=int)
         p.add_argument("--workdir", required=True, type=Path)
-    o.add_argument("--zarrs", nargs="+", required=True, type=Path)
-    o.add_argument("--chroms", nargs="+", required=True)
-    o.add_argument("--samples", required=True, type=Path)
-    o.add_argument("--matrix", required=True, type=Path)
-    o.add_argument("--table", required=True, type=Path)
-    o.add_argument("--contrasts", required=True, type=Path)
-    s.add_argument("--zarr", required=True, type=Path)
-    s.add_argument("--chrom", required=True)
-    s.add_argument("--samples", required=True, type=Path)
-    s.add_argument("--outdir", required=True, type=Path)
-    r.add_argument("--geno", required=True, type=Path)
-    r.add_argument("--omega", required=True, type=Path)
-    r.add_argument("--contrasts", required=True, type=Path)
-    r.add_argument("--chrom", required=True)
-    r.add_argument("--slice", required=True, type=int)
-    gc = sub.add_parser("gather-chrom")
-    gc.add_argument("--groups", nargs="+", required=True)
-    gc.add_argument("--chrom", required=True)
-    gc.add_argument("--positions", nargs="+", required=True, type=Path)
-    gc.add_argument("--rundirs", nargs="+", required=True, type=Path)
-    gc.add_argument("--xtx", required=True, type=Path)
-    gc.add_argument("--c2", required=True, type=Path)
-    g = sub.add_parser("gather")
-    g.add_argument("--groups", nargs="+", required=True)
-    g.add_argument("--xtx", nargs="+", required=True, type=Path)
-    g.add_argument("--c2", nargs="+", required=True, type=Path)
-    g.add_argument("--outdir", required=True, type=Path)
-    pl = sub.add_parser("plot")
-    pl.add_argument("--config-json", required=True)
-    pl.add_argument("--groups", nargs="+", required=True)
-    pl.add_argument("--outdir", required=True, type=Path)
-    pl.add_argument("--colors", required=True, type=Path)
-    pl.add_argument("--figdir", required=True, type=Path)
+    omega_p.add_argument("--zarrs", nargs="+", required=True, type=Path)
+    omega_p.add_argument("--chroms", nargs="+", required=True)
+    omega_p.add_argument("--samples", required=True, type=Path)
+    omega_p.add_argument("--matrix", required=True, type=Path)
+    omega_p.add_argument("--table", required=True, type=Path)
+    omega_p.add_argument("--contrasts", required=True, type=Path)
+    split_p.add_argument("--zarr", required=True, type=Path)
+    split_p.add_argument("--chrom", required=True)
+    split_p.add_argument("--samples", required=True, type=Path)
+    split_p.add_argument("--outdir", required=True, type=Path)
+    run_p.add_argument("--geno", required=True, type=Path)
+    run_p.add_argument("--omega", required=True, type=Path)
+    run_p.add_argument("--contrasts", required=True, type=Path)
+    run_p.add_argument("--chrom", required=True)
+    run_p.add_argument("--slice", required=True, type=int)
+    chrom_p = sub.add_parser("gather-chrom")
+    chrom_p.add_argument("--groups", nargs="+", required=True)
+    chrom_p.add_argument("--chrom", required=True)
+    chrom_p.add_argument("--positions", nargs="+", required=True, type=Path)
+    chrom_p.add_argument("--runs", nargs="+", required=True, type=Path)  # each run's XtX summary
+    chrom_p.add_argument("--xtx", required=True, type=Path)
+    chrom_p.add_argument("--c2", required=True, type=Path)
+    gather_p = sub.add_parser("gather")
+    gather_p.add_argument("--groups", nargs="+", required=True)
+    gather_p.add_argument("--xtx", nargs="+", required=True, type=Path)
+    gather_p.add_argument("--c2", nargs="+", required=True, type=Path)
+    gather_p.add_argument("--outdir", required=True, type=Path)
+    plot_p = sub.add_parser("plot")
+    plot_p.add_argument("--config-json", required=True)
+    plot_p.add_argument("--groups", nargs="+", required=True)
+    plot_p.add_argument("--outdir", required=True, type=Path)
+    plot_p.add_argument("--colors", required=True, type=Path)
+    plot_p.add_argument("--figdir", required=True, type=Path)
     a = ap.parse_args(argv)
+    a.groups = sorted(a.groups)  # one order everywhere: count columns, contrasts, Omega table
     if a.cmd == "gather-chrom":
-        gather_chromosome(a.groups, a.chrom, list(zip(a.positions, a.rundirs)), a.xtx, a.c2)
+        gather_chromosome(a.groups, a.chrom, [(pos, run.parent) for pos, run in zip(a.positions, a.runs)],
+                          a.xtx, a.c2)
         return 0
     if a.cmd == "gather":
         gather(a.groups, a.xtx, a.c2, a.outdir)

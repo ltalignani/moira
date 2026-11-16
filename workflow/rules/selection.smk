@@ -320,6 +320,11 @@ if enable_analysis("baypass", moira_baypass):
                      *(BAYPASS_DIR / f"{c}.c2.tsv" for c in BAYPASS_CONTRASTS)] if BAYPASS_GROUPS else [],
                     _baypass, ["shared-baypass-covariance", "derived-seeds"])
 
+def baypass_rundir(chrom, k):
+    """Work directory of the BayPass run of slice k of a chromosome."""
+    return BAYPASS_WORK / "runs" / str(chrom) / f"s{k}"
+
+
 BAYPASS_INPUTS = {
     "zarr": [STAGES / "profile" / _baypass["profile"] / f"{c}.zarr" for c in BAYPASS_CHROMS],
     "samples": CHECK_DIR / "samples.tsv",
@@ -387,14 +392,14 @@ rule selection_baypass_run:
         omega=BAYPASS_DIR / "omega_mat_omega.out",
         contrasts=BAYPASS_DIR / "contrasts.txt",
     output:
-        xtx=BAYPASS_WORK / "runs" / "{chrom}" / "s{k}" / "slice_summary_pi_xtx.out",
-        c2=BAYPASS_WORK / "runs" / "{chrom}" / "s{k}" / "slice_summary_contrast.out",
+        xtx=baypass_rundir("{chrom}", "{k}") / "slice_summary_pi_xtx.out",
+        c2=baypass_rundir("{chrom}", "{k}") / "slice_summary_contrast.out",
     params:
         cfg=cfg_json("params", "seed", analysis="baypass"),
         script=BAYPASS_SCRIPT,
         binary=(config.get("tools") or {}).get("baypass", ""),
         groups=BAYPASS_GROUPS,
-        workdir=lambda wc: BAYPASS_WORK / "runs" / wc.chrom / f"s{wc.k}",
+        workdir=lambda wc: baypass_rundir(wc.chrom, wc.k),
     wildcard_constraints:
         k=r"\d+",
     log:
@@ -413,25 +418,23 @@ rule selection_baypass_run:
         "2> {log:q}"
 
 
-def baypass_slices(wildcards):
-    """The slice numbers of a chromosome, known once its split has run."""
-    outdir = checkpoints.selection_baypass_split.get(chrom=wildcards.chrom).output[0]
-    return sorted(int(p.stem[1:]) for p in Path(outdir).glob("s*.geno"))
+def baypass_slice_inputs(wildcards):
+    """Positions and run outputs of a chromosome's slices, known once its split has run."""
+    outdir = Path(checkpoints.selection_baypass_split.get(chrom=wildcards.chrom).output[0])
+    ks = sorted(int(p.stem[1:]) for p in outdir.glob("s*.geno"))
+    return {"positions": [outdir / f"s{k}.pos" for k in ks],
+            "runs": [baypass_rundir(wildcards.chrom, k) / "slice_summary_pi_xtx.out" for k in ks]}
 
 
 rule selection_baypass_gather_chromosome:
     input:
-        slices=BAYPASS_WORK / "slices" / "{chrom}",
-        runs=lambda wc: [BAYPASS_WORK / "runs" / wc.chrom / f"s{k}" / "slice_summary_pi_xtx.out"
-                         for k in baypass_slices(wc)],
+        unpack(baypass_slice_inputs),
     output:
         xtx=BAYPASS_DIR / "chromosomes" / "{chrom}.xtx.tsv",
         c2=BAYPASS_DIR / "chromosomes" / "{chrom}.c2.tsv",
     params:
         script=BAYPASS_SCRIPT,
         groups=BAYPASS_GROUPS,
-        positions=lambda wc: [BAYPASS_WORK / "slices" / wc.chrom / f"s{k}.pos" for k in baypass_slices(wc)],
-        rundirs=lambda wc: [BAYPASS_WORK / "runs" / wc.chrom / f"s{k}" for k in baypass_slices(wc)],
     log:
         RESULTS / "logs" / "selection_baypass_gather_chromosome" / "{chrom}.log",
     conda:
@@ -443,7 +446,7 @@ rule selection_baypass_gather_chromosome:
         RESULTS / "benchmarks" / "selection_baypass_gather_chromosome" / "{chrom}.tsv"
     shell:
         "python {params.script:q} gather-chrom --groups {params.groups:q} --chrom {wildcards.chrom} "
-        "--positions {params.positions:q} --rundirs {params.rundirs:q} --xtx {output.xtx:q} --c2 {output.c2:q} "
+        "--positions {input.positions:q} --runs {input.runs:q} --xtx {output.xtx:q} --c2 {output.c2:q} "
         "2> {log:q}"
 
 
