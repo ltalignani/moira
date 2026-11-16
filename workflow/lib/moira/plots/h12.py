@@ -49,7 +49,7 @@ def plot(cfg: dict, tables: dict[str, Path], colors_tsv: Path, figdir: Path) -> 
         ax.set_xticklabels(chroms)
         ax.set_xlim(0, total / 1e6)
         ax.set_ylim(0, 1)
-        ax.set_xlabel("Chromosome")
+        ax.set_xlabel("Genome position (chromosomes end to end)")
         ax.set_ylabel("H12")
         set_title(ax, f"H12, {colors[g]['label']}", cfg)
         save_figure(fig, figdir, f"h12_{g}", data, cfg)

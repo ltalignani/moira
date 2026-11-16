@@ -16,10 +16,12 @@ if enable_analysis("h12", moira_h12):
         H12_CHROMS = moira_h12.ANALYSIS.chromosomes(config)
         if not H12_GROUPS:
             warn("h12: no group reaches the minimum group size; no H12 computed")
-    H12_FIGURES = figure_files(H12_DIR / "figures", [f"h12_{g}" for g in H12_GROUPS])
-    TARGETS += [*(H12_DIR / f"{g}.h12.tsv" for g in H12_GROUPS), *H12_FIGURES]
+        H12_FIGURES = figure_files(H12_DIR / "figures", [f"h12_{g}" for g in H12_GROUPS])
+        TARGETS += [*(H12_DIR / f"{g}.h12.tsv" for g in H12_GROUPS), *H12_FIGURES]
     dashboard_entry("h12", "H12 (Garud) in fixed SNP windows", H12_FIGURES,
-                    [H12_DIR / f"{g}.h12.tsv" for g in H12_GROUPS], _h12, ["scikit-allel2-version"])
+                    [H12_DIR / f"{g}.h12.tsv" for g in H12_GROUPS], _h12,
+                    ["h12-site-filter", "scikit-allel2-version"],
+                    [] if config["input"]["vcf"]["phased"] else ["skipped: the VCF is not declared phased"])
 
 
 rule selection_h12_scan:

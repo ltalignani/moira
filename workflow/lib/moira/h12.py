@@ -3,11 +3,13 @@
 Input: the group biallelic stage (on the group callable mask unless
 params.h12.use_mask is false), restricted to the region set if given. Sites
 kept: no missing haplotype in the group and a minor allele frequency of at
-least `min_maf` within the group. Each chromosome is cut into consecutive,
-non-overlapping windows of `window_snps` kept sites; the incomplete last
-window is dropped (as in the reference method). Per window: H1, H12, H123 and
-H2/H1 (column h1_2, the reference method's name) from scikit-allel2's
-garud_h; start and end are the positions of the window's first and last SNP.
+least `min_maf` within the group (calls that are not phased diploid count as
+missing). Each chromosome is cut into consecutive, non-overlapping windows of
+`window_snps` kept sites; the incomplete last window is dropped, so a
+chromosome with fewer kept sites gives no window (divergence h12-site-filter).
+Per window: H1, H12, H123 and H2/H1 (column h1_2, the reference method's name)
+from scikit-allel2's garud_h; start and end are the positions of the window's
+first and last SNP.
 The analysis needs a phased VCF (input.vcf.phased); groups under the minimum
 group size are skipped.
 """
@@ -30,6 +32,7 @@ ANALYSIS = params.Analysis("h12", DEFAULTS)
 
 COLUMNS = ["group", "chrom", "start", "end", "snp_count", "h1", "h12", "h123", "h1_2"]
 READ_LINES = 20_000  # sites parsed at once
+MAF_TOLERANCE = 1e-12  # a frequency equal to min_maf is kept despite floating-point rounding
 
 
 def validate(cfg: dict) -> None:
@@ -48,35 +51,45 @@ def keep_sites(haplotypes: np.ndarray, min_maf: float) -> np.ndarray:
     n = haplotypes.shape[1]
     alt = (haplotypes == 1).sum(axis=1)
     maf = np.minimum(alt, n - alt) / n
-    return complete & (maf >= min_maf - 1e-12)
+    return complete & (maf >= min_maf - MAF_TOLERANCE)
 
 
-def read_haplotypes(bcf: Path, chrom: str, regions: list[dict] | None):
+def _haplotype_pair(gt: str) -> tuple[int, int] | None:
+    """The two alleles of a phased diploid call ("0|1", missing allele -1);
+    None for any other call (unphased, haploid, missing)."""
+    if len(gt) == 3 and gt[1] == "|":
+        return (-1 if gt[0] == "." else int(gt[0])), (-1 if gt[2] == "." else int(gt[2]))
+    return None
+
+
+def _chunk(pos: list[int], rows: list[int], chrom: str, regions: list[dict] | None):
+    p = np.asarray(pos, dtype="i8")
+    h = np.asarray(rows, dtype="i1").reshape(len(pos), -1)
+    keep = in_regions(p, chrom, regions)
+    return p[keep], h[keep]
+
+
+def read_haplotypes(bcf: Path, chrom: str, regions: list[dict] | None, counts: dict):
     """(positions, haplotypes sites x 2n, -1 missing) of the stage, by chunks of
-    READ_LINES sites, from the phased genotypes."""
+    READ_LINES sites, from the phased genotypes; counts["other_calls"] gets the
+    calls that are not phased diploid (both haplotypes then missing)."""
     with subprocess.Popen(["bcftools", "query", "-f", "%POS[\t%GT]\n", str(bcf)], stdout=subprocess.PIPE,
                           text=True) as proc:
         pos, rows = [], []
-
-        def chunk():
-            p = np.asarray(pos, dtype="i8")
-            h = np.asarray(rows, dtype="i1").reshape(len(pos), -1)
-            keep = in_regions(p, chrom, regions)
-            return p[keep], h[keep]
-
         for line in proc.stdout:
             fields = line.rstrip("\n").split("\t")
             pos.append(int(fields[0]))
             for gt in fields[1:]:
-                if len(gt) == 3 and gt[1] == "|":
-                    rows += [-1 if gt[0] == "." else int(gt[0]), -1 if gt[2] == "." else int(gt[2])]
-                else:  # missing or unphased call: both haplotypes unknown
-                    rows += [-1, -1]
+                pair = _haplotype_pair(gt)
+                if pair is None:
+                    counts["other_calls"] += 1
+                    pair = (-1, -1)
+                rows += pair
             if len(pos) == READ_LINES:
-                yield chunk()
+                yield _chunk(pos, rows, chrom, regions)
                 pos, rows = [], []
         if pos:
-            yield chunk()
+            yield _chunk(pos, rows, chrom, regions)
     if proc.returncode != 0:
         raise SystemExit(f"h12: bcftools query failed on {bcf}")
 
@@ -88,7 +101,8 @@ def scan_chromosome(cfg: dict, group: str, chrom: str, bcf: Path, out: Path) -> 
     size = s["window_snps"]
     buf_pos, buf_hap, rows = np.zeros(0, dtype="i8"), None, []
     read = kept = 0
-    for pos, hap in read_haplotypes(bcf, chrom, ANALYSIS.regions(cfg)):
+    counts = {"other_calls": 0}
+    for pos, hap in read_haplotypes(bcf, chrom, ANALYSIS.regions(cfg), counts):
         read += len(pos)
         k = keep_sites(hap, s["min_maf"])
         kept += int(k.sum())
@@ -96,13 +110,14 @@ def scan_chromosome(cfg: dict, group: str, chrom: str, bcf: Path, out: Path) -> 
         buf_hap = hap[k] if buf_hap is None else np.concatenate([buf_hap, hap[k]])
         bounds = window_bounds(len(buf_pos), size)
         for lo, hi in bounds:
-            h1, h12, h123, h2_h1 = allel2.garud_h(buf_hap[lo:hi])
+            h1, h12, h123, h1_2 = allel2.garud_h(buf_hap[lo:hi])
             rows.append({"group": group, "chrom": chrom, "start": int(buf_pos[lo]), "end": int(buf_pos[hi - 1]),
-                         "snp_count": hi - lo, "h1": h1, "h12": h12, "h123": h123, "h1_2": h2_h1})
+                         "snp_count": hi - lo, "h1": h1, "h12": h12, "h123": h123, "h1_2": h1_2})
         if bounds:
             used = bounds[-1][1]
             buf_pos, buf_hap = buf_pos[used:], buf_hap[used:]
     print(f"h12: {group} {chrom}: {read} sites read, {kept} kept (complete, MAF >= {s['min_maf']}), "
+          f"{counts['other_calls']} calls not phased diploid (counted as missing), "
           f"{len(rows)} windows of {size} SNPs, {len(buf_pos)} sites left in the incomplete last window",
           file=sys.stderr)
     write_tsv(out, COLUMNS, rows)
