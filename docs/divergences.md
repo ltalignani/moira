@@ -46,3 +46,6 @@ why, and how the two are compared instead of numerically.
 
 ## gone2-block-size
 **What:** a GONE2 bootstrap block spans 21 cM by default (at species.recombination_rate) instead of twice the largest recombination distance GONE2 uses (2 × 5.27 cM, for its upper bound c = 0.05), and a configured block under 20 cM is refused instead of drawing a warning. **Why:** every block becomes one chromosome of the replicate and GONE2 stops on any chromosome spanning less than 20 cM; 21 cM is that minimum plus a margin, and it is still longer than twice the largest distance. **Compare:** no reference result; the BLAG GONE1 bootstrap drew whole chromosomes.
+
+## stairway-projection
+**What:** Moira builds the Stairway Plot 2 site frequency spectrum itself, projecting every site (hypergeometric) to n chromosomes per group, n being by default the largest size keeping at least 90% of the group's polymorphic sites; L is the group's callable length. **Why:** the reference method binned sites with missing genotypes by their raw allele count, so a site with fewer called chromosomes landed in a bin of the full sample size and biased the spectrum towards rare variants. **Compare:** no reference result (the HUGO notebooks only plotted Stairway summaries); shape and order of magnitude of Ne(t).

@@ -1,4 +1,5 @@
-# Demography: GONE2 (block bootstrap or independent runs) and its robustness statistic G.
+# Demography: GONE2 (block bootstrap or independent runs) and its robustness statistic G;
+# Stairway Plot 2 (Ne from the site frequency spectrum).
 import shlex
 
 from moira import gone2 as moira_gone2
@@ -274,4 +275,180 @@ rule demography_gone2_robustness_figures:
     shell:
         "python {params.script:q} plot-robustness --config-json {params.cfg:q} --table {input.table:q} "
         "--summaries {input.summaries:q} --groups {params.groups} --colors {input.colors:q} "
+        "--figdir {params.figdir:q} 2> {log:q}"
+
+
+# ---- Stairway Plot 2 ----------------------------------------------------------------------------
+# The SFS is Moira's (moira.stairway.spectrum); each training call (input x number of
+# breakpoints) is one job; the gather step runs Stairpainter and Stairway's summary class.
+from moira import stairway as moira_stairway
+
+STAIRWAY_DIR = RESULTS / "demography" / "stairway_plot"
+STAIRWAY_SCRIPT = Path(workflow.basedir) / "scripts" / "demography_stairway.py"
+_stairway = moira_stairway.ANALYSIS.settings(config)
+STAIRWAY_INSTALL = moira_stairway.install_path(config, SCRATCH)
+STAIRWAY_MASKED = use_mask(config, "stairway_plot")
+STAIRWAY_RETRIES = _stairway["retries"]
+STAIRWAY_GROUPS, STAIRWAY_CHROMS, STAIRWAY_FIGURES = [], [], []
+
+if enable_analysis("stairway_plot", moira_stairway):
+    _policy = moira_groups.group_policy("stairway_plot", GROUPS, config["min_group_size"])
+    STAIRWAY_GROUPS = [g for g in GROUPS if _policy[g] != "skip"]
+    STAIRWAY_CHROMS = moira_stairway.ANALYSIS.chromosomes(config)
+    if not STAIRWAY_MASKED:
+        warn("stairway_plot: no callable mask (params.stairway_plot.use_mask is false); "
+             "L is the length of the analysed chromosomes")
+    if STAIRWAY_GROUPS:
+        STAIRWAY_FIGURES = figure_files(STAIRWAY_DIR / "figures", [
+            *(f"stairway_plot_{g}" for g in STAIRWAY_GROUPS), "stairway_plot_overlay",
+            *(f"stairway_plot_spectrum_{g}" for g in STAIRWAY_GROUPS)])
+        TARGETS += [*(STAIRWAY_DIR / f"{g}.summary.tsv" for g in STAIRWAY_GROUPS), *STAIRWAY_FIGURES]
+    else:
+        warn("stairway_plot: no group reaches the minimum group size; no Stairway Plot run")
+    dashboard_entry("stairway_plot", "Stairway Plot 2 (Ne from the site frequency spectrum)", STAIRWAY_FIGURES,
+                    [STAIRWAY_DIR / f"{g}.{t}.tsv" for g in STAIRWAY_GROUPS
+                     for t in ("spectrum", "summary", "training")],
+                    _stairway, ["stairway-projection", "derived-seeds"])
+
+
+rule demography_stairway_install:
+    output:
+        STAIRWAY_INSTALL / ".installed",
+    params:
+        script=STAIRWAY_SCRIPT,
+        archive=_stairway["archive"] or "",
+        dir=STAIRWAY_INSTALL,
+    log:
+        RESULTS / "logs" / "demography_stairway_install.log",
+    conda:
+        "../envs/cli-genomics.yaml"
+    threads: 1
+    resources:
+        mem_mb=attempt_mem(1000),
+    benchmark:
+        RESULTS / "benchmarks" / "demography_stairway_install.tsv"
+    shell:
+        "python {params.script:q} install --archive {params.archive:q} --dir {params.dir:q} "
+        "--marker {output:q} > {log:q} 2>&1"
+
+
+def stairway_inputs(wildcards):
+    masking = "masked" if STAIRWAY_MASKED else "unmasked"
+    out = {"bcf": [STAGES / "group" / wildcards.group / masking / "biallelic" / f"{c}.bcf" for c in STAIRWAY_CHROMS]}
+    out["mask"] = ([mask_path(config, "stairway_plot", c, wildcards.group) for c in STAIRWAY_CHROMS]
+                   if STAIRWAY_MASKED else [])
+    return out
+
+
+rule demography_stairway_spectrum:
+    input:
+        unpack(stairway_inputs),
+    output:
+        STAIRWAY_DIR / "{group}.spectrum.tsv",
+    params:
+        cfg=cfg_json("params", "regions", "input", "genome", analysis="stairway_plot"),
+        script=STAIRWAY_SCRIPT,
+        chroms=STAIRWAY_CHROMS,
+        masks=lambda wc, input: " ".join(shlex.quote(str(m)) for m in input.mask),
+    log:
+        RESULTS / "logs" / "demography_stairway_spectrum" / "{group}.log",
+    conda:
+        "../envs/cli-genomics.yaml"
+    threads: 1
+    resources:
+        mem_mb=attempt_mem(4000),
+    benchmark:
+        RESULTS / "benchmarks" / "demography_stairway_spectrum" / "{group}.tsv"
+    shell:
+        "python {params.script:q} spectrum --config-json {params.cfg:q} --group {wildcards.group} "
+        "--chroms {params.chroms} --bcfs {input.bcf:q} --masks {params.masks} --out {output:q} 2> {log:q}"
+
+
+rule demography_stairway_train:
+    input:
+        spectrum=STAIRWAY_DIR / "{group}.spectrum.tsv",
+        installed=STAIRWAY_INSTALL / ".installed",
+    output:
+        STAIRWAY_DIR / "runs" / "{group}" / "q{q}" / "i{i}" / "status.json",  # layout: moira.stairway.run_dir
+    params:
+        cfg=cfg_json("params", "seed", analysis="stairway_plot"),
+        script=STAIRWAY_SCRIPT,
+        install=STAIRWAY_INSTALL,
+        outdir=lambda wc: moira_stairway.run_dir(STAIRWAY_DIR / "runs", wc.group, wc.q, wc.i),
+        max_attempts=STAIRWAY_RETRIES + 1,
+    wildcard_constraints:
+        q=r"\d+",
+        i=r"\d+",
+    log:
+        RESULTS / "logs" / "demography_stairway_train" / "{group}_q{q}_i{i}.log",
+    retries: STAIRWAY_RETRIES
+    conda:
+        "../envs/cli-genomics.yaml"
+    threads: 1
+    resources:
+        mem_mb=attempt_mem(1500),
+        attempt=lambda wc, attempt: attempt,
+    benchmark:
+        RESULTS / "benchmarks" / "demography_stairway_train" / "{group}_q{q}_i{i}.tsv"
+    shell:
+        "python {params.script:q} train --config-json {params.cfg:q} --install {params.install:q} "
+        "--spectrum {input.spectrum:q} --group {wildcards.group} --q {wildcards.q} --input {wildcards.i} "
+        "--outdir {params.outdir:q} --attempt {resources.attempt} --max-attempts {params.max_attempts} 2> {log:q}"
+
+
+rule demography_stairway_gather:
+    input:
+        runs=lambda wc: [moira_stairway.run_dir(STAIRWAY_DIR / "runs", wc.group, q, i) / "status.json"
+                         for q in range(1, moira_stairway.n_breakpoint_sets(config) + 1)
+                         for i in range(1, _stairway["ninput"] + 1)],
+        spectrum=STAIRWAY_DIR / "{group}.spectrum.tsv",
+        installed=STAIRWAY_INSTALL / ".installed",
+    output:
+        summary=STAIRWAY_DIR / "{group}.summary.tsv",
+        training=STAIRWAY_DIR / "{group}.training.tsv",
+    params:
+        cfg=cfg_json("params", "species", analysis="stairway_plot"),
+        script=STAIRWAY_SCRIPT,
+        rundir=STAIRWAY_DIR / "runs",
+        install=STAIRWAY_INSTALL,
+        workdir=lambda wc: SCRATCH / "stairway_plot" / wc.group,
+    log:
+        RESULTS / "logs" / "demography_stairway_gather" / "{group}.log",
+    conda:
+        "../envs/cli-genomics.yaml"
+    threads: 1
+    resources:
+        mem_mb=attempt_mem(5000),
+    benchmark:
+        RESULTS / "benchmarks" / "demography_stairway_gather" / "{group}.tsv"
+    shell:
+        "python {params.script:q} gather --config-json {params.cfg:q} --group {wildcards.group} "
+        "--spectrum {input.spectrum:q} --rundir {params.rundir:q} --install {params.install:q} "
+        "--workdir {params.workdir:q} --summary {output.summary:q} --training {output.training:q} 2> {log:q}"
+
+
+rule demography_stairway_figures:
+    input:
+        summaries=[STAIRWAY_DIR / f"{g}.summary.tsv" for g in STAIRWAY_GROUPS],
+        spectra=[STAIRWAY_DIR / f"{g}.spectrum.tsv" for g in STAIRWAY_GROUPS],
+        colors=FIG_DIR / "colors.tsv",
+    output:
+        STAIRWAY_FIGURES,
+    params:
+        cfg=cfg_json("params", "figures", analysis="stairway_plot"),
+        script=STAIRWAY_SCRIPT,
+        groups=STAIRWAY_GROUPS,
+        figdir=STAIRWAY_DIR / "figures",
+    log:
+        RESULTS / "logs" / "demography_stairway_figures.log",
+    conda:
+        "../envs/python-popgen.yaml"
+    threads: 1
+    resources:
+        mem_mb=attempt_mem(4000),
+    benchmark:
+        RESULTS / "benchmarks" / "demography_stairway_figures.tsv"
+    shell:
+        "python {params.script:q} plot --config-json {params.cfg:q} --groups {params.groups} "
+        "--summaries {input.summaries:q} --spectra {input.spectra:q} --colors {input.colors:q} "
         "--figdir {params.figdir:q} 2> {log:q}"

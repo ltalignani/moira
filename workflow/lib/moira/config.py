@@ -105,6 +105,22 @@ def problems(cfg: dict) -> list[str]:
     return out
 
 
+MUTATION_RATE_RANGE = (1e-10, 1e-7)
+
+
+def mutation_rate_warning(cfg: dict) -> str | None:
+    """A warning when an enabled analysis uses species.mutation_rate and the rate lies
+    outside the plausible range of a rate per site per generation (a rate per year,
+    or per genome, is the usual mistake)."""
+    users = [a for a in cfg.get("analyses", []) if "mutation_rate" in ANALYSES.get(a, {}).get("species", [])]
+    rate = (cfg.get("species") or {}).get("mutation_rate")
+    low, high = MUTATION_RATE_RANGE
+    if not users or rate is None or low <= rate <= high:
+        return None
+    return (f"species.mutation_rate is {rate:g}, outside {low:g} to {high:g}; it must be a rate per site "
+            f"per generation (used by {', '.join(users)})")
+
+
 def check_tools(cfg: dict) -> list[str]:
     """Check that every external binary needed by an enabled analysis exists
     and responds (started with no arguments, killed after check_timeout_s)."""

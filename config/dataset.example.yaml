@@ -4,6 +4,7 @@ dataset: {name: my_dataset}
 paths: {results: /path/to/results, scratch: /path/to/scratch}
 input:
   vcf: {files: [/path/to/raw.all_sites.vcf.gz], sites: all, phased: false}
+  # add `ancestral: AA` to vcf (the INFO field of the ancestral allele) for an unfolded SFS (Stairway Plot 2)
   reference: /path/to/reference.fa
   metadata: {table: /path/to/samples.meta.txt, grouping_column: population}
 genome:
@@ -11,7 +12,7 @@ genome:
     chr1: {type: autosome}
     chr2: {type: autosome}
 species:            # no defaults: set what the enabled analyses need
-  mutation_rate: 2.8e-9
+  mutation_rate: 2.8e-9   # per site per generation (never per year)
   recombination_rate: 1.0e-8
   generation_time: 0.1
 analyses: []        # e.g. [pca, localpca, fst, gone2]; optional module pong (with admixture) aligns
@@ -86,6 +87,26 @@ analyses: []        # e.g. [pca, localpca, fst, gone2]; optional module pong (wi
 #     g_thresholds: [10, 100]   # robustness G: low below the first, good from the second
 #     use_mask: true        # on the group's callable mask
 #     chromosomes: []       # default: all autosomes; those spanning < 20 cM are left out (GONE2 refuses them)
+#     region_set: null
+#   stairway_plot:        # needs species.mutation_rate (per site per generation) and generation_time;
+#                         # Stairway Plot v2.2 is installed on first use (pinned archive, SHA-256 checked)
+#     archive: null         # local copy of the archive (the file or the Stairway Plot 2 repository
+#                           # folder holding stairway_plot_v2.2.zip); null: downloaded from GitHub
+#     install_dir: null     # default: <scratch>/stairway_plot
+#     projection: null      # chromosomes per group after projection; default: the largest n keeping
+#                           # 90% of the group's polymorphic sites
+#     ninput: 200           # training calls per number of breakpoints (one job each, seeds derived)
+#     nrand: null           # numbers of breakpoints; default: quartiles of n-1
+#     pct_training: 0.67    # share of sites used for training in each call
+#     smallest_bin: 1       # SFS bins used for estimation
+#     largest_bin: null     # default: n-1 (unfolded) or n/2 (folded)
+#     theta_upper_bound: 0.2
+#     dimension_factor: 2000
+#     min_success_fraction: 0.9
+#     retries: 5
+#     time_scale: log       # or linear (years axis of the figures)
+#     use_mask: true        # on the group's callable mask; L is the group's callable length
+#     chromosomes: []       # default: all autosomes
 #     region_set: null
 seed: 42
 # dashboard: true    # results/<dataset>/dashboard.html, one offline page with every figure and

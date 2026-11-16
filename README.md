@@ -72,6 +72,18 @@ Each GONE2 run (and each bootstrap replicate) is its own job using
 to Snakemake divided by that (28 cores and 4 threads: 7 runs at once). The default
 block bootstrap runs 100 replicates plus 10 independent runs per group.
 
+The Stairway Plot 2 tests run the real Java classes (Java on the PATH) and take
+the pinned archive from a local copy of the Stairway Plot 2 repository, named in
+`MOIRA_STAIRWAY`; they are skipped otherwise:
+
+```
+MOIRA_STAIRWAY=/path/to/stairway-plot-v2 pytest tests/test_stairway_workflow.py
+```
+
+Each Stairway Plot training call (input x number of breakpoints) is its own
+single-threaded job: 800 per group by default (200 inputs, 4 numbers of breakpoints),
+each a fraction of a second to a few minutes depending on n.
+
 The optional pong module (`pong` in `analyses`, with `admixture`) needs pong, which
 requires numpy < 2: the workflow runs it in its own conda environment, and its
 test builds a virtual environment once into `tests/.data/pong` (network access

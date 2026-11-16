@@ -15,7 +15,7 @@ CATEGORIES: dict[str, str] = {"structure": "Structure", "diversity": "Diversity"
                               "selection": "Selection", "ai": "AI report", "control": "Control"}
 
 # Analyses that have rules in the workflow so far; enabling any other only warns.
-IMPLEMENTED: set[str] = {"pca", "localpca", "admixture", "pi_theta_tajima", "fst", "doubletons", "roh", "ld_decay", "pong", "gone2"}
+IMPLEMENTED: set[str] = {"pca", "localpca", "admixture", "pi_theta_tajima", "fst", "doubletons", "roh", "ld_decay", "pong", "gone2", "stairway_plot"}
 
 ANALYSES: dict[str, dict] = {
     # structure
@@ -32,6 +32,8 @@ ANALYSES: dict[str, dict] = {
     "ld_decay": {"category": "diversity", "mask_scope": "group", "small_groups": "skip"},
     # demography
     "gone2": {"category": "demography", "mask_scope": "group", "small_groups": "skip", "species": ["recombination_rate"], "tools": ["gone2"]},
+    "stairway_plot": {"category": "demography", "mask_scope": "group", "small_groups": "skip",
+                      "species": ["mutation_rate", "generation_time"]},
     "panmixia": {"category": "demography", "mask_scope": "global", "small_groups": "skip", "species": ["mutation_rate"]},
     # selection
     "h12": {"category": "selection", "mask_scope": "group", "small_groups": "skip"},

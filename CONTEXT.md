@@ -80,6 +80,10 @@ _Avoid_: allele frequency histogram, AFS
 Reducing every site of a population group to the same number of chromosomes, so that sites with missing genotypes keep their place in the site frequency spectrum.
 _Avoid_: downsampling, subsampling
 
+**Callable length (L)**:
+The number of bases in a population group's callable mask (within the region set if one is given): the sequence length of spectrum-based demographic inference.
+_Avoid_: genome size, sequence length (unqualified)
+
 **Mutation rate**:
 The species' mutation rate per site per generation, shared by every demographic analysis; never a rate per year.
 _Avoid_: substitution rate, mu per year
