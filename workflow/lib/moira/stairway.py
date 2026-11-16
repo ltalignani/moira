@@ -39,7 +39,7 @@ from .genotypes import in_regions
 from .inputcheck import chromosome_lengths
 from .mask import load_bool_array
 from .seeds import derive_seed, global_seed
-from .sfs import choose_projection, project
+from .sfs import project, projection_size
 from .tables import read_tsv, write_tsv
 
 DEFAULTS = {"projection": None, "pct_training": 0.67, "ninput": 200, "nrand": None, "smallest_bin": 1,
@@ -225,13 +225,8 @@ def spectrum(cfg: dict, group: str, bcfs: dict[str, Path], masks: dict[str, Path
                              f"(INFO/{field}, input.vcf.ancestral)")
     else:
         count, dropped = ac, 0
-    n = s["projection"] or choose_projection(an)
-    if n > an.max():
-        raise SystemExit(f"stairway_plot: {group}: params.stairway_plot.projection is {n}, but no site has "
-                         f"more than {an.max()} called chromosomes")
-    if n < MIN_PROJECTION:
-        raise SystemExit(f"stairway_plot: {group}: projected sample size {n} is under {MIN_PROJECTION}; raise "
-                         f"min_group_size or set params.stairway_plot.projection")
+    n = projection_size(an, s["projection"], f"stairway_plot: {group}", MIN_PROJECTION,
+                        "raise min_group_size or set params.stairway_plot.projection")
     bins = list(project(an, count, n)[1:n])
     if not field:
         bins = fold(bins, n)

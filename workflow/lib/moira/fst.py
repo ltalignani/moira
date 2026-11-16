@@ -19,7 +19,7 @@ from pathlib import Path
 import numpy as np
 
 from . import params
-from .genotypes import gt_blocks, open_samples
+from .genotypes import group_columns, gt_blocks, open_samples
 from .mask import read_samples
 from .tables import read_tsv, write_tsv
 
@@ -42,10 +42,7 @@ def allele_counts(cfg: dict, zarrs: list[Path], chroms: list[str], samples_tsv: 
     acs = ([], [])
     for chrom, path in zip(chroms, zarrs):
         names = open_samples(path)
-        idx = [[j for j, n in enumerate(names) if group_of.get(n) == g] for g in groups]
-        for g, ix in zip(groups, idx):
-            if not ix:
-                raise SystemExit(f"fst: group '{g}' has no sample in {path}")
+        idx = group_columns(names, group_of, groups, path, "fst")
         for _pos, gt in gt_blocks(path, chrom, regions, block):
             for i, ix in enumerate(idx):
                 sub = gt[:, ix]

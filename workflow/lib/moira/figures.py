@@ -103,6 +103,12 @@ def set_title(ax, text: str, cfg: dict) -> None:
         ax.set_title(text)
 
 
+def set_figure_title(fig, text: str, cfg: dict) -> None:
+    """Title over all the panels of a figure (same switch as set_title)."""
+    if fig_cfg(cfg)["title"]:
+        fig.suptitle(text)
+
+
 def save_figure(fig, outdir: Path, name: str, data, cfg: dict) -> list[Path]:
     """Save `name` in the configured formats plus its data table (csv)."""
     f = fig_cfg(cfg)

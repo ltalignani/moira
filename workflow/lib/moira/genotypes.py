@@ -50,6 +50,16 @@ def gt_blocks(zarr_path: Path, chrom: str, regions: list[dict] | None,
             yield pos[lo:lo + block][k], np.asarray(gt_store[lo:lo + block])[k]
 
 
+def group_columns(names: list[str], group_of: dict[str, str], groups, source: Path, analysis: str) -> list[list[int]]:
+    """Per group, the columns of its samples among `names` (the samples of one
+    data stage); fails when a group has none."""
+    out = [[j for j, n in enumerate(names) if group_of.get(n) == g] for g in groups]
+    for g, ix in zip(groups, out):
+        if not ix:
+            raise SystemExit(f"{analysis}: group '{g}' has no sample in {source}")
+    return out
+
+
 def open_samples(zarr_path: Path) -> list[str]:
     import zarr
     return sample_names(zarr.open(str(zarr_path), mode="r"))

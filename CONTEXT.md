@@ -93,7 +93,7 @@ The species' mutation rate per site per generation, shared by every demographic 
 _Avoid_: substitution rate, mu per year
 
 **Block bootstrap**:
-GONE2's default uncertainty: replicates built by drawing contiguous genomic blocks of fixed physical size with replacement, each block becoming its own chromosome; the estimate is the median of independent runs on the full data, the interval the replicates' percentiles 2.5 and 97.5.
+Replicates built by drawing contiguous genomic blocks of fixed physical size with replacement. GONE2's default uncertainty: each block becomes its own chromosome; the estimate is the median of independent runs on the full data, the interval the replicates' percentiles 2.5 and 97.5. Panmixia test: an interval on the observed statistic only, never its null.
 _Avoid_: resampling, jackknife
 
 **Independent runs**:
@@ -103,6 +103,10 @@ _Avoid_: replicates (those are bootstrap replicates)
 **Robustness statistic (G)**:
 GONE2's per-generation power diagnostic G = n·√ϑ/Ne, read in three reliability classes: _low_ below 10 (the Ne estimate is unreliable), _minimal_ from 10 up to 100, _good_ from 100 on.
 _Avoid_: confidence score, quality index
+
+**Panmixia test**:
+Whether two population groups behave as one randomly mating population: their joint site frequency spectrum is compared with its panmictic expectation, and the observed difference with the differences obtained after permuting the group labels of their individuals.
+_Avoid_: dadi test, structure test
 
 **Tool family**:
 A group of tools sharing one conda environment (Python popgen, R popgen, command-line binaries).

@@ -475,7 +475,9 @@ if enable_analysis("panmixia", moira_panmixia):
     else:
         warn("panmixia: fewer than 2 groups reach the minimum group size; no panmixia test")
     dashboard_entry("panmixia", "Panmixia test (permutation of group labels)", PANMIXIA_FIGURES,
-                    [PANMIXIA_DIR / "panmixia.tsv"] if PANMIXIA_PAIRS else [], _panmixia,
+                    ([PANMIXIA_DIR / "panmixia.tsv"] if PANMIXIA_PAIRS else [])
+                    + [PANMIXIA_DIR / f"{c}.{t}.tsv" for c in PANMIXIA_PAIRS for t in ("spectrum", "null")],
+                    _panmixia,
                     ["permutation-panmixia", "derived-seeds"])
 
 PANMIXIA_INPUTS = {

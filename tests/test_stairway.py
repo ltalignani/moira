@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from moira import stairway
+from moira import sfs, stairway
 
 
 # ---- projection -------------------------------------------------------------------------
@@ -46,9 +46,9 @@ def test_derived_allele_is_the_one_differing_from_the_ancestral_allele():
 
 # ---- projected sample size ----------------------------------------------------------------
 def test_default_projection_is_the_largest_n_keeping_ninety_percent_of_sites():
-    assert stairway.choose_projection([20] * 9 + [10]) == 20
-    assert stairway.choose_projection([20] * 8 + [18, 10]) == 18
-    assert stairway.choose_projection([20] * 7 + [18, 16, 10]) == 16
+    assert sfs.choose_projection([20] * 9 + [10]) == 20
+    assert sfs.choose_projection([20] * 8 + [18, 10]) == 18
+    assert sfs.choose_projection([20] * 7 + [18, 16, 10]) == 16
 
 
 def test_default_breakpoints_are_the_quartiles_of_nseq_minus_one():

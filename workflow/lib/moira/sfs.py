@@ -18,6 +18,18 @@ def choose_projection(an, fraction: float = KEEP_FRACTION) -> int:
     return int(ordered[max(k, 1) - 1])
 
 
+def projection_size(an, fixed: int | None, what: str, minimum: int, hint: str) -> int:
+    """n for one group: `fixed` if set, else choose_projection(an); fails when no
+    site reaches it or when it is under `minimum` (`hint` says what to change)."""
+    an = np.asarray(an)
+    n = fixed or choose_projection(an)
+    if n > an.max():
+        raise SystemExit(f"{what}: projection is {n}, but no site has more than {int(an.max())} called chromosomes")
+    if n < minimum:
+        raise SystemExit(f"{what}: projected sample size {n} is under {minimum}; {hint}")
+    return int(n)
+
+
 def _log_factorials(top: int) -> np.ndarray:
     return np.concatenate([[0.0], np.cumsum(np.log(np.arange(1, top + 1)))])
 

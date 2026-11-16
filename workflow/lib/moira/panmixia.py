@@ -17,6 +17,12 @@ pair's polymorphic sites in each group, fixed per group in
 params.panmixia.projection. Each pair is computed once (A before B). The
 observed labelling is one job per pair, the permutations jobs of
 `permutations_per_job`, each seeded from the global seed.
+
+Allele counts are taken with a matrix product of the called and alternate copies
+per individual by the labellings (one column per permutation), not with
+scikit-allel2, so that a job's permutations share one pass over the sites; that
+pass still projects every site once per permutation, so a job's cost grows with
+sites x permutations_per_job.
 """
 from __future__ import annotations
 
@@ -29,10 +35,10 @@ from pathlib import Path
 import numpy as np
 
 from . import params
-from .genotypes import gt_blocks, open_samples
+from .genotypes import group_columns, gt_blocks, open_samples
 from .mask import read_samples
 from .seeds import derive_seed, global_seed
-from .sfs import choose_projection, hypergeometric_rows
+from .sfs import hypergeometric_rows, projection_size
 from .tables import read_tsv, write_tsv
 
 DEFAULTS = {"profile": "panmixia", "projection": None, "permutations": 1000, "permutations_per_job": 100,
@@ -89,7 +95,7 @@ def _spectra(an_a, ac_a, an_b, ac_b, n_a: int, n_b: int) -> tuple[np.ndarray, np
     return joint, pooled
 
 
-def _split(pooled: np.ndarray, n_a: int, n_b: int) -> np.ndarray:
+def _panmictic_expectation(pooled: np.ndarray, n_a: int, n_b: int) -> np.ndarray:
     """Panmictic joint spectrum: each pooled class k divided between A (i copies)
     and B (k - i) as a random draw of n_a of the n_a + n_b chromosomes."""
     m = n_a + n_b
@@ -108,7 +114,7 @@ def joint_spectrum(an_a, ac_a, an_b, ac_b, n_a: int, n_b: int) -> np.ndarray:
 
 def expectation(an_a, ac_a, an_b, ac_b, n_a: int, n_b: int) -> np.ndarray:
     """Unfolded joint spectrum expected if the pair were one panmictic group."""
-    return _split(_spectra(an_a, ac_a, an_b, ac_b, n_a, n_b)[1], n_a, n_b)
+    return _panmictic_expectation(_spectra(an_a, ac_a, an_b, ac_b, n_a, n_b)[1], n_a, n_b)
 
 
 def fold(joint: np.ndarray) -> np.ndarray:
@@ -148,14 +154,13 @@ def residuals(observed: np.ndarray, expected: np.ndarray) -> np.ndarray:
     o, e = np.asarray(observed, dtype=float), np.asarray(expected, dtype=float)
     out = np.full(o.shape, np.nan)
     ok = e >= MIN_EXPECTED_FOR_RESIDUAL
-    ee = e[ok]
-    out[ok] = 1.5 * ((o[ok] ** (2 / 3) - ee ** (-1 / 3) / 9) - (ee ** (2 / 3) - ee ** (-1 / 3) / 9)) / ee ** (1 / 6)
+    out[ok] = 1.5 * (o[ok] ** (2 / 3) - e[ok] ** (2 / 3)) / e[ok] ** (1 / 6)
     return out
 
 
 def _chi2(joint: np.ndarray, pooled: np.ndarray) -> float:
     n_a, n_b = joint.shape[0] - 1, joint.shape[1] - 1
-    return statistic(fold(joint), fold(_split(pooled, n_a, n_b)))
+    return statistic(fold(joint), fold(_panmictic_expectation(pooled, n_a, n_b)))
 
 
 # ---- reading the pair -------------------------------------------------------------------------
@@ -166,10 +171,7 @@ def _pair_counts(cfg: dict, zarrs: list[Path], chroms: list[str], samples_tsv: P
     group_of = {c: g for _v, c, g in read_samples(samples_tsv)}
     for chrom, path in zip(chroms, zarrs):
         names = open_samples(path)
-        idx = [[j for j, n in enumerate(names) if group_of.get(n) == g] for g in groups]
-        for g, ix in zip(groups, idx):
-            if not ix:
-                raise SystemExit(f"panmixia: group '{g}' has no sample in {path}")
+        idx = group_columns(names, group_of, groups, path, "panmixia")
         cols = idx[0] + idx[1]
         for pos, gt in gt_blocks(path, chrom, regions, READ_BLOCK):
             sub = gt[:, cols]
@@ -185,47 +187,49 @@ def _labelled(called: np.ndarray, alt: np.ndarray, labels: np.ndarray):
     return an_a, ac_a, an_all - an_a, ac_all - ac_a
 
 
-def _projection(cfg: dict, contrast: str, groups: tuple[str, str], blocks) -> tuple[int, int]:
+def _projection(cfg: dict, contrast: str, groups: tuple[str, str], counts: list[tuple]) -> tuple[int, int]:
     """n per group: fixed in params.panmixia.projection, else the largest keeping
     90% of the pair's polymorphic sites."""
     fixed = ANALYSIS.settings(cfg)["projection"] or {}
-    ans: tuple[list, list] = ([], [])
-    for _chrom, _pos, called, alt, n_ind_a in blocks:
-        an_p, ac_p = called.sum(axis=1), alt.sum(axis=1)
-        poly = (ac_p > 0) & (ac_p < an_p)
-        ans[0].append(called[poly, :n_ind_a].sum(axis=1))
-        ans[1].append(called[poly, n_ind_a:].sum(axis=1))
-    out = []
-    for g, chunks in zip(groups, ans):
-        an = np.concatenate(chunks) if chunks else np.zeros(0)
-        if not len(an):
-            raise SystemExit(f"panmixia: {contrast}: no polymorphic site")
-        n = fixed.get(g) or choose_projection(an)
-        if n > an.max():
-            raise SystemExit(f"panmixia: {contrast}: projection of {g} is {n}, but no site has more than "
-                             f"{int(an.max())} called chromosomes")
-        if n < MIN_PROJECTION:
-            raise SystemExit(f"panmixia: {contrast}: projected sample size of {g} is {n}; set "
-                             f"params.panmixia.projection")
-        out.append(int(n))
-    return out[0], out[1]
+    an_a = np.concatenate([c[2] for c in counts])
+    ac_a = np.concatenate([c[3] for c in counts])
+    an_b = np.concatenate([c[4] for c in counts])
+    ac_b = np.concatenate([c[5] for c in counts])
+    poly = (ac_a + ac_b > 0) & (ac_a + ac_b < an_a + an_b)
+    if not poly.any():
+        raise SystemExit(f"panmixia: {contrast}: no polymorphic site")
+    return tuple(projection_size(an[poly], fixed.get(g), f"panmixia: {contrast}: {g}", MIN_PROJECTION,
+                                 "set params.panmixia.projection")
+                 for g, an in zip(groups, (an_a, an_b)))
 
 
 # ---- observed labelling and bootstrap ---------------------------------------------------------
+def _observed_counts(cfg: dict, zarrs: list[Path], chroms: list[str], samples_tsv: Path, groups: tuple[str, str],
+                     block_size: int) -> list[tuple]:
+    """(chrom, bootstrap block, AN and AC of A, AN and AC of B) per read block, under
+    the observed labels: one pass over the sites serves the projection and the spectra."""
+    out = []
+    for chrom, pos, called, alt, n_ind_a in _pair_counts(cfg, zarrs, chroms, samples_tsv, groups):
+        labels = np.zeros((called.shape[1], 1), dtype="f4")
+        labels[:n_ind_a] = 1
+        an_a, ac_a, an_b, ac_b = (v[:, 0].astype("i4") for v in _labelled(called, alt, labels))
+        out.append((chrom, pos // block_size, an_a, ac_a, an_b, ac_b))
+    return out
+
+
 def observed(cfg: dict, zarrs: list[Path], chroms: list[str], samples_tsv: Path, contrast: str,
              out_row: Path, out_spectrum: Path) -> None:
     s = ANALYSIS.settings(cfg)
     groups = tuple(contrast.split("_vs_"))
-    n_a, n_b = _projection(cfg, contrast, groups, _pair_counts(cfg, zarrs, chroms, samples_tsv, groups))
+    counts = _observed_counts(cfg, zarrs, chroms, samples_tsv, groups, s["block_size"])
+    if not counts:
+        raise SystemExit(f"panmixia: {contrast}: no site")
+    n_a, n_b = _projection(cfg, contrast, groups, counts)
     by_block: dict[tuple[str, int], list[np.ndarray]] = {}
-    for chrom, pos, called, alt, n_ind_a in _pair_counts(cfg, zarrs, chroms, samples_tsv, groups):
-        labels = np.zeros((called.shape[1], 1), dtype="f4")
-        labels[:n_ind_a] = 1
-        an_a, ac_a, an_b, ac_b = _labelled(called, alt, labels)
-        block_of = pos // s["block_size"]
+    for chrom, block_of, an_a, ac_a, an_b, ac_b in counts:
         for b in np.unique(block_of):
             k = block_of == b
-            joint, pooled = _spectra(an_a[k, 0], ac_a[k, 0], an_b[k, 0], ac_b[k, 0], n_a, n_b)
+            joint, pooled = _spectra(an_a[k], ac_a[k], an_b[k], ac_b[k], n_a, n_b)
             acc = by_block.setdefault((chrom, int(b)), [np.zeros_like(joint), np.zeros_like(pooled)])
             acc[0] += joint
             acc[1] += pooled
@@ -248,13 +252,13 @@ def observed(cfg: dict, zarrs: list[Path], chroms: list[str], samples_tsv: Path,
     write_tsv(out_row, OBSERVED_COLUMNS, [{"contrast": contrast, "n_a": n_a, "n_b": n_b, "sites": float(joint.sum()),
                                            "chi2": chi2, "chi2_low": float(low), "chi2_high": float(high),
                                            "blocks": len(by_block)}])
-    obs, exp = fold(joint), fold(_split(pooled, n_a, n_b))
+    obs, exp = fold(joint), fold(_panmictic_expectation(pooled, n_a, n_b))
     res = residuals(obs, exp)
-    folded_away = fold(np.ones_like(joint)) == 0
+    unused_cells = fold(np.ones_like(joint)) == 0  # emptied by folding
     write_tsv(out_spectrum, SPECTRUM_COLUMNS, [
         {"i": i, "j": j, "observed": obs[i, j], "expected": exp[i, j], "residual": res[i, j]}
         for i in range(n_a + 1) for j in range(n_b + 1)
-        if not folded_away[i, j] and (i, j) not in ((0, 0), (n_a, n_b))])
+        if not unused_cells[i, j] and (i, j) not in ((0, 0), (n_a, n_b))])
 
 
 # ---- permutations -----------------------------------------------------------------------------

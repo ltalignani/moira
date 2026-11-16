@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
-from ..figures import fig_cfg, new_figure, read_colors, save_figure, set_title
+from ..figures import new_figure, read_colors, save_figure, set_figure_title, set_title
 from ..tables import read_tsv
 
 RESIDUAL_RANGE = 3  # colour scale of the residuals, in standard units
@@ -61,8 +61,7 @@ def _comparison(cfg, cells, n_a, n_b, labels, pair_label, figdir, contrast):
         ax.set_xlabel(f"Minor allele count, {labels[1]}")
         ax.set_ylabel(f"Minor allele count, {labels[0]}")
         ax.set_aspect("equal")
-    if fig_cfg(cfg)["title"]:
-        fig.suptitle(f"Joint spectrum, {pair_label}")
+    set_figure_title(fig, f"Joint spectrum, {pair_label}", cfg)
     save_figure(fig, figdir, f"panmixia_comparison_{contrast}",
                 {k: [c[k] for c in cells] for k in ("i", "j", "observed", "expected", "residual")}, cfg)
 

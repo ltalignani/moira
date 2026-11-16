@@ -89,6 +89,9 @@ each a fraction of a second to a few minutes depending on n.
 The panmixia test runs, per pair of groups, one job for the observed labelling and
 its block bootstrap plus one job per `params.panmixia.permutations_per_job`
 permutations: 11 jobs per pair by default (1000 permutations in shares of 100).
+A permutation job projects every site once per permutation, so its run time grows
+with the number of sites times `permutations_per_job`; lower that to spread a large
+dataset over more jobs.
 
 The optional pong module (`pong` in `analyses`, with `admixture`) needs pong, which
 requires numpy < 2: the workflow runs it in its own conda environment, and its

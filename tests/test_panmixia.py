@@ -3,7 +3,7 @@ panmictic expectation, the statistic and the permutation p-value."""
 import numpy as np
 import pytest
 
-from moira import panmixia
+from moira import panmixia, sfs
 
 
 # ---- joint spectrum ------------------------------------------------------------------------
@@ -45,6 +45,16 @@ def test_expectation_has_the_observed_number_of_sites():
     ac_a, ac_b = rng.integers(0, 7, 200), rng.integers(0, 6, 200)
     args = {"an_a": an_a, "ac_a": ac_a, "an_b": an_b, "ac_b": ac_b, "n_a": 8, "n_b": 6}
     assert panmixia.expectation(**args).sum() == pytest.approx(panmixia.joint_spectrum(**args).sum())
+
+
+def test_expectation_margins_are_the_pooled_spectrum_projected_to_each_group():
+    # a random draw of n_a of the pooled chromosomes: A's margin is the pooled sample projected to n_a
+    rng = np.random.default_rng(5)
+    an_a, an_b = rng.integers(8, 11, 300), rng.integers(6, 9, 300)
+    ac_a, ac_b = rng.integers(0, 7, 300), rng.integers(0, 6, 300)
+    expected = panmixia.expectation(an_a=an_a, ac_a=ac_a, an_b=an_b, ac_b=ac_b, n_a=8, n_b=6)
+    assert expected.sum(axis=1) == pytest.approx(sfs.project(an_a + an_b, ac_a + ac_b, 8))
+    assert expected.sum(axis=0) == pytest.approx(sfs.project(an_a + an_b, ac_a + ac_b, 6))
 
 
 # ---- statistic and p-value -----------------------------------------------------------------
