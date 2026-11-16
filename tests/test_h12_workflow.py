@@ -95,7 +95,7 @@ def test_h12_matches_an_independent_computation(full, synthetic):
 def test_one_genome_wide_figure_per_group(full):
     _, out = full
     for g in GROUPS:
-        assert (out / "figures" / f"h12_{g}.png").stat().st_size > 0
+        assert (out / "figures" / f"h12_scan_{g}.png").stat().st_size > 0
 
 
 def test_unphased_vcf_skips_the_analysis_with_a_message(run_snakemake, synthetic, tmp_path):

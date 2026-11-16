@@ -201,6 +201,7 @@ rule stage_profile_filtered:
     params:
         cfg=cfg_json("paths", "dataset", "filters"),
         script=STAGE_SCRIPT,
+        masked=lambda wc, input: "masked" if input.mask else "unmasked",
     log:
         RESULTS / "logs" / "stage_profile_filtered.{profile}.{chrom}.log",
     conda:
@@ -212,7 +213,7 @@ rule stage_profile_filtered:
         RESULTS / "benchmarks" / "stage_profile_filtered.{profile}.{chrom}.tsv"
     shell:
         "python {params.script:q} filtered --config-json {params.cfg:q} --profile {wildcards.profile} "
-        "--chrom {wildcards.chrom} --src {input.bcf:q} --out {output:q} 2> {log:q}"
+        "--chrom {wildcards.chrom} --masked {params.masked} --src {input.bcf:q} --out {output:q} 2> {log:q}"
 
 
 rule stage_profile:

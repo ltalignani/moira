@@ -65,7 +65,7 @@ def open_samples(zarr_path: Path) -> list[str]:
     return sample_names(zarr.open(str(zarr_path), mode="r"))
 
 
-def pair_genotypes(zarr_path: Path, chrom: str, regions: list[dict] | None, groups: tuple[str, str],
+def contrast_genotypes(zarr_path: Path, chrom: str, regions: list[dict] | None, groups: tuple[str, str],
                    group_of: dict[str, str], analysis: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """(positions, GT of A, GT of B) of the kept sites of one chromosome, whole."""
     idx = group_columns(open_samples(zarr_path), group_of, groups, zarr_path, analysis)

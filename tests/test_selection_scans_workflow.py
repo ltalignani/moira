@@ -11,8 +11,8 @@ import yaml
 from moira.mask import load_bool_array, mask_bed
 from moira.tables import read_tsv
 
-PAIRS = ("popA_vs_popB", "popA_vs_popC", "popB_vs_popC")
-WINDOW, STEP = 60, 30  # SNPs (a few hundred kept sites per pair and 100 kb chromosome)
+CONTRASTS = ("popA_vs_popB", "popA_vs_popC", "popB_vs_popC")
+WINDOW, STEP = 60, 30  # SNPs (a few hundred kept sites per contrast and 100 kb chromosome)
 LENGTH = 100_000
 
 
@@ -48,10 +48,10 @@ def _calls(fields: list[str], idx: list[int]) -> np.ndarray:
     return np.array([[-1 if x == "." else int(x) for x in (g[0], g[2])] for g in gts])
 
 
-def raw_sites(cfg, dataset, pair: str) -> dict[str, list]:
+def raw_sites(cfg, dataset, contrast: str) -> dict[str, list]:
     """Per chromosome: (pos, genotypes of A, genotypes of B) of the PASS biallelic
     SNPs on the global mask; genotypes as (allele, allele) with -1 missing."""
-    a, b = pair.split("_vs_")
+    a, b = contrast.split("_vs_")
     meta = [line.split("\t") for line in dataset["metadata"].read_text().splitlines()[1:]]
     members = {g: {m[0] for m in meta if m[1] == g} for g in (a, b)}
     masks = {c: load_bool_array(mask_bed(cfg, "global", c), LENGTH, c) for c in cfg["genome"]["chromosomes"]}
@@ -76,8 +76,8 @@ def test_xpehh_matches_an_independent_computation(full, synthetic):
     import allel2
 
     cfg, out = full
-    for pair in PAIRS:
-        sites, _ = raw_sites(cfg, synthetic, pair)
+    for contrast in CONTRASTS:
+        sites, _ = raw_sites(cfg, synthetic, contrast)
         expected_raw = {}
         for chrom, rows in sites.items():
             pos = np.array([r[0] for r in rows])
@@ -89,7 +89,7 @@ def test_xpehh_matches_an_independent_computation(full, synthetic):
             score = allel2.xpehh(h_a[keep], h_b[keep], pos[keep], min_ehh=0.05, include_edges=True,
                                  gap_scale=None, max_gap=None, use_threads=False)
             expected_raw[chrom] = (pos[keep], score)
-        rows = read_tsv(out / "xpehh" / f"{pair}.xpehh.tsv")
+        rows = read_tsv(out / "xpehh" / f"{contrast}.xpehh.tsv")
         assert [(r["chrom"], int(r["pos"])) for r in rows] == [
             (c, int(p)) for c, (ps, _s) in expected_raw.items() for p in ps]
         raw = np.concatenate([s for _p, s in expected_raw.values()])
@@ -105,8 +105,8 @@ def test_windowed_fst_and_dxy_match_an_independent_computation(full, synthetic):
     import allel2
 
     cfg, out = full
-    for pair in PAIRS:
-        sites, masks = raw_sites(cfg, synthetic, pair)
+    for contrast in CONTRASTS:
+        sites, masks = raw_sites(cfg, synthetic, contrast)
         expected = []
         for chrom, rows in sites.items():
             pos = np.array([r[0] for r in rows])
@@ -122,7 +122,7 @@ def test_windowed_fst_and_dxy_match_an_independent_computation(full, synthetic):
                 bases = int(masks[chrom][pos[lo] - 1:pos[hi - 1]].sum())
                 expected.append((chrom, pos[lo], pos[hi - 1], num[lo:hi].sum() / den[lo:hi].sum(),
                                  div[lo:hi].sum() / bases))
-        rows = read_tsv(out / "windowed_fst_dxy" / f"{pair}.windowed_fst_dxy.tsv")
+        rows = read_tsv(out / "windowed_fst_dxy" / f"{contrast}.windowed_fst_dxy.tsv")
         assert len(rows) == len(expected) > 3
         for r, (chrom, start, end, fst, dxy) in zip(rows, expected):
             assert (r["chrom"], int(r["start"]), int(r["end"])) == (chrom, start, end)
@@ -130,12 +130,12 @@ def test_windowed_fst_and_dxy_match_an_independent_computation(full, synthetic):
             assert float(r["dxy"]) == pytest.approx(dxy, rel=1e-9)
 
 
-def test_one_genome_wide_figure_per_statistic_and_pair(full):
+def test_one_genome_wide_figure_per_statistic_and_contrast(full):
     _, out = full
-    for pair in PAIRS:
-        assert (out / "xpehh" / "figures" / f"xpehh_{pair}.png").stat().st_size > 0
+    for contrast in CONTRASTS:
+        assert (out / "xpehh" / "figures" / f"xpehh_scan_{contrast}.png").stat().st_size > 0
         for stat in ("fst", "dxy"):
-            assert (out / "windowed_fst_dxy" / "figures" / f"windowed_{stat}_{pair}.png").stat().st_size > 0
+            assert (out / "windowed_fst_dxy" / "figures" / f"windowed_fst_dxy_{stat}_{contrast}.png").stat().st_size > 0
 
 
 def test_unphased_vcf_skips_xpehh_but_not_the_windowed_scan(run_snakemake, synthetic, tmp_path):
@@ -154,3 +154,25 @@ def test_groups_below_the_minimum_size_are_skipped(run_snakemake, synthetic, tmp
     assert "fewer than 2 groups reach the minimum group size" in res.stdout + res.stderr
     assert "selection_xpehh_compute" not in res.stdout
     assert "selection_windowed_fst_dxy_compute" not in res.stdout
+
+
+def test_region_set_without_mask_and_a_chromosome_left_out(run_snakemake, synthetic, tmp_path):
+    """chr3 has no region: no window and no XP-EHH score there, without failing;
+    with use_mask false, Dxy's denominator is every base of the window span."""
+    regions = {"part": [{"chrom": "chr1", "start": 1, "end": 60_000},
+                        {"chrom": "chr2", "start": 20_001, "end": 90_000}]}
+    cfg, path = make_cfg(tmp_path, synthetic, regions=regions)
+    cfg["params"]["windowed_fst_dxy"].update({"region_set": "part", "use_mask": False})
+    cfg["params"]["xpehh"] = {"region_set": "part"}
+    path.write_text(yaml.safe_dump(cfg))
+    res = run_snakemake(path)
+    assert res.returncode == 0, res.stdout + res.stderr
+    out = results(cfg)
+    windows = read_tsv(out / "windowed_fst_dxy" / "popA_vs_popB.windowed_fst_dxy.tsv")
+    assert windows and {r["chrom"] for r in windows} <= {"chr1", "chr2"}
+    for r in windows:
+        assert int(r["callable_bases"]) == int(r["end"]) - int(r["start"]) + 1
+        lo, hi = (1, 60_000) if r["chrom"] == "chr1" else (20_001, 90_000)
+        assert lo <= int(r["start"]) and int(r["end"]) <= hi
+    scores = read_tsv(out / "xpehh" / "popA_vs_popB.xpehh.tsv")
+    assert scores and {r["chrom"] for r in scores} <= {"chr1", "chr2"}

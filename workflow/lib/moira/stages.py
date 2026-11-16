@@ -135,10 +135,12 @@ def multiallelic(src: Path, out: Path) -> None:
     _index(out)
 
 
-def filtered(cfg: dict, name: str, chrom: str, src: Path, out: Path) -> None:
+def filtered(cfg: dict, name: str, chrom: str, src: Path, out: Path, masked: bool) -> None:
+    """The profile's frequency and missingness filters, on the global mask when
+    `masked` (decided by the rule from the profile and the analysis' use_mask)."""
     p = profile(cfg, name)
     out.parent.mkdir(parents=True, exist_ok=True)
-    mask = f"-T {_q(mask_bed(cfg, 'global', chrom))} " if p["mask"] else ""
+    mask = f"-T {_q(mask_bed(cfg, 'global', chrom))} " if masked else ""
     _sh(f"bcftools view {mask}-Ou {_q(src)} "
         f"| bcftools +fill-tags -Ou -- -t AN,AC,MAF,F_MISSING "
         f"| bcftools view -i {_q(f'MAF>={float(p['maf'])} && F_MISSING<={float(p['max_missing'])}')} "
@@ -233,7 +235,7 @@ def main(argv=None) -> int:
     elif a.cmd == "multiallelic":
         multiallelic(a.src, a.out)
     elif a.cmd == "filtered":
-        filtered(cfg, a.profile, a.chrom, a.src, a.out)
+        filtered(cfg, a.profile, a.chrom, a.src, a.out, a.masked == "masked")
     elif a.cmd == "finalize":
         finalize(cfg, a.profile, a.chrom, a.src, a.out)
     elif a.cmd == "vcf":

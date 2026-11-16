@@ -73,13 +73,19 @@ def contrasts(groups) -> list[str]:
     return [f"{a}_vs_{b}" for a, b in permutations(sorted(groups), 2)]
 
 
+def contrast_groups(contrast: str) -> tuple[str, str]:
+    """The two groups of a contrast A_vs_B, A first."""
+    a, b = contrast.split("_vs_")
+    return a, b
+
+
 def symmetric_contrasts(contrasts: list[str], groups: list[str]) -> list[str]:
     """For a symmetric analysis: of the contrasts A_vs_B and B_vs_A between kept
     groups, only A_vs_B with A before B."""
     kept = set(groups)
     out = []
     for c in contrasts:
-        a, b = c.split("_vs_")
+        a, b = contrast_groups(c)
         if a in kept and b in kept and a < b:
             out.append(c)
     return out

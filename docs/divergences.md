@@ -55,3 +55,6 @@ why, and how the two are compared instead of numerically.
 
 ## xpehh-standardization
 **What:** XP-EHH is standardised once per pair over every analysed chromosome (mean 0, standard deviation 1 over the genome) instead of per chromosome; the raw score is kept beside it. **Why:** scores standardised per chromosome are not comparable between chromosomes, and outliers are pooled over the genome. **Compare:** numerically (class A) on the raw score (`xpehh_raw`), standardised per chromosome as the reference method did; the standardised scores qualitatively.
+
+## windowed-fst-hudson
+**What:** windowed Fst is Hudson's (the ratio of the summed numerators and denominators of the window) instead of Weir and Cockerham's; Dxy is the summed per-site divergence over the callable bases of the window span, the sites under the frequency filter adding no divergence (as in the reference method). **Why:** Hudson's estimator is the one used for genome-wide Fst and does not depend on sample sizes. **Compare:** windows match one to one; Fst qualitatively (same peaks), Dxy numerically.

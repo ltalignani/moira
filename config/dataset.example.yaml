@@ -125,17 +125,18 @@ analyses: []        # e.g. [pca, localpca, fst, gone2]; optional module pong (wi
 #     use_mask: true        # on the group's callable mask
 #     chromosomes: []       # default: all autosomes
 #     region_set: null
-#   xpehh:                # every pair of groups once; needs a phased VCF, skipped otherwise
-#     min_maf: 0.05         # pooled minor allele count above floor(min_maf x haplotypes of the pair)
+#   xpehh:                # every contrast A_vs_B once (A first in alphabetical order); needs a
+#                         # phased VCF, skipped otherwise; XP-EHH > 0: longer haplotypes in A
+#     min_maf: 0.05         # pooled minor allele count above floor(min_maf x haplotypes of the contrast)
 #     min_ehh: 0.05
-#     include_edges: true   # physical positions, no gap limit; standardised over the genome per pair
+#     include_edges: true   # physical positions, no gap limit; standardised over the genome per contrast
 #     use_mask: true        # on the global callable mask
 #     chromosomes: []       # default: all autosomes
 #     region_set: null
-#   windowed_fst_dxy:     # every pair of groups once; Hudson Fst and Dxy per window of SNPs
+#   windowed_fst_dxy:     # every contrast once; Hudson Fst and Dxy per window of SNPs
 #     window_snps: 1000
 #     step_snps: 500
-#     min_maf: 0.01         # pooled over the pair (strict)
+#     min_maf: 0.01         # pooled over the contrast's two groups (strict)
 #     use_mask: true        # on the global callable mask; Dxy per callable base of the window span
 #     chromosomes: []       # default: all autosomes
 #     region_set: null

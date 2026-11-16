@@ -36,6 +36,7 @@ import numpy as np
 
 from . import params
 from .genotypes import group_columns, gt_blocks, open_samples
+from .groups import contrast_groups
 from .mask import read_samples
 from .seeds import derive_seed, global_seed
 from .sfs import hypergeometric_rows, projection_size
@@ -220,7 +221,7 @@ def _observed_counts(cfg: dict, zarrs: list[Path], chroms: list[str], samples_ts
 def observed(cfg: dict, zarrs: list[Path], chroms: list[str], samples_tsv: Path, contrast: str,
              out_row: Path, out_spectrum: Path) -> None:
     s = ANALYSIS.settings(cfg)
-    groups = tuple(contrast.split("_vs_"))
+    groups = contrast_groups(contrast)
     counts = _observed_counts(cfg, zarrs, chroms, samples_tsv, groups, s["block_size"])
     if not counts:
         raise SystemExit(f"panmixia: {contrast}: no site")
@@ -271,7 +272,7 @@ def permute(cfg: dict, zarrs: list[Path], chroms: list[str], samples_tsv: Path, 
             observed_row: Path, out: Path) -> None:
     """The statistic for one job's share of the permutations of group labels."""
     s = ANALYSIS.settings(cfg)
-    groups = tuple(contrast.split("_vs_"))
+    groups = contrast_groups(contrast)
     row = read_tsv(observed_row)[0]
     n_a, n_b = int(row["n_a"]), int(row["n_b"])
     first = (chunk - 1) * s["permutations_per_job"]

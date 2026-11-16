@@ -1,15 +1,15 @@
 """XP-EHH between two population groups per SNP (scikit-allel2), from phased data.
 
 Input: the `xpehh` filter-profile stage (biallelic PASS SNPs, global callable
-mask), restricted to the region set if given. Sites kept for a pair: no
+mask), restricted to the region set if given. Sites kept for a contrast: no
 missing haplotype in either group and a pooled minor allele count above
-floor(min_maf x haplotypes of the pair) (the reference method's rule).
+floor(min_maf x haplotypes of the contrast) (the reference method's rule).
 XP-EHH on physical positions (no genetic map, no gap limit), edges included by
-default; positive values mean longer haplotypes in A (contrast A_vs_B). Each
-pair is computed once (A before B; B_vs_A is the opposite). The raw scores of
-every chromosome of the pair are standardised together (mean 0, standard
+default; positive values mean longer haplotypes in A (contrast A_vs_B, A the
+first group in alphabetical order; B_vs_A, the opposite, is not computed). The
+raw scores of every chromosome of the contrast are standardised together (mean 0, standard
 deviation 1 over the genome; divergence xpehh-standardization); the table
-keeps both. One job per pair and chromosome, then one gather per pair.
+keeps both. One job per contrast and chromosome, then one gather per contrast.
 """
 from __future__ import annotations
 
@@ -22,7 +22,8 @@ from pathlib import Path
 import numpy as np
 
 from . import params
-from .genotypes import pair_genotypes
+from .genotypes import contrast_genotypes
+from .groups import contrast_groups
 from .mask import read_samples
 from .tables import read_tsv, write_tsv
 
@@ -65,13 +66,17 @@ def compute_chromosome(cfg: dict, zarr: Path, chrom: str, samples_tsv: Path, con
     import allel2
 
     s = ANALYSIS.settings(cfg)
-    groups = tuple(contrast.split("_vs_"))
+    groups = contrast_groups(contrast)
     group_of = {c: g for _v, c, g in read_samples(samples_tsv)}
-    pos, gt_a, gt_b = pair_genotypes(zarr, chrom, ANALYSIS.regions(cfg), groups, group_of, "xpehh")
+    pos, gt_a, gt_b = contrast_genotypes(zarr, chrom, ANALYSIS.regions(cfg), groups, group_of, "xpehh")
+    if not len(pos):
+        print(f"xpehh: {contrast} {chrom}: no site", file=sys.stderr)
+        write_tsv(out, RAW_COLUMNS, [])
+        return
     h_a = gt_a.reshape(len(pos), -1)
     h_b = gt_b.reshape(len(pos), -1)
-    keep = keep_sites(h_a, h_b, s["min_maf"]) if len(pos) else np.zeros(0, dtype=bool)
-    incomplete = int((~((h_a >= 0).all(axis=1) & (h_b >= 0).all(axis=1))).sum()) if len(pos) else 0
+    keep = keep_sites(h_a, h_b, s["min_maf"])
+    incomplete = int((~((h_a >= 0).all(axis=1) & (h_b >= 0).all(axis=1))).sum())
     print(f"xpehh: {contrast} {chrom}: {len(pos)} sites, {int(keep.sum())} kept, {incomplete} dropped for a "
           f"missing haplotype", file=sys.stderr)
     if keep.sum() < 2:

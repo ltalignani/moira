@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 
 from ..figures import new_figure, read_colors, save_figure, set_figure_title, set_title
+from ..groups import contrast_groups
 from ..tables import read_tsv
 
 RESIDUAL_RANGE = 3  # colour scale of the residuals, in standard units
@@ -89,7 +90,7 @@ def plot(cfg: dict, contrasts: list[str], outdir: Path, colors_tsv: Path, figdir
     summary = {r["contrast"]: r for r in read_tsv(Path(outdir) / "panmixia.tsv")}
     for c in contrasts:
         row = summary[c]
-        labels = [colors[g]["label"] for g in c.split("_vs_")]
+        labels = [colors[g]["label"] for g in contrast_groups(c)]
         pair_label = " vs ".join(labels)
         cells = read_tsv(Path(outdir) / f"{c}.spectrum.tsv")
         _null(cfg, row, read_tsv(Path(outdir) / f"{c}.null.tsv"), pair_label, figdir, c)

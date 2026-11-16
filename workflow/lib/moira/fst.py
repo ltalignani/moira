@@ -20,6 +20,7 @@ import numpy as np
 
 from . import params
 from .genotypes import group_columns, gt_blocks, open_samples
+from .groups import contrast_groups
 from .mask import read_samples
 from .tables import read_tsv, write_tsv
 
@@ -114,7 +115,7 @@ def main(argv=None) -> int:
     p.add_argument("--figdir", required=True, type=Path)
     a = ap.parse_args(argv)
     if a.cmd == "compute":
-        group1, group2 = a.contrast.split("_vs_")
+        group1, group2 = contrast_groups(a.contrast)
         compute(json.loads(a.config_json), a.zarrs, a.chroms, a.samples, group1, group2, a.out)
     elif a.cmd == "gather":
         gather(a.parts, a.groups, a.outdir)

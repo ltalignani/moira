@@ -2,14 +2,17 @@
 (scikit-allel2).
 
 Input: the `windowed_fst_dxy` filter-profile stage (biallelic PASS SNPs, global
-callable mask), restricted to the region set if given. Sites kept for a pair:
-segregating in the pair with a pooled minor allele frequency above `min_maf`
-(strict, the reference method's rule). Windows of `window_snps` kept sites
+callable mask), restricted to the region set if given. Sites kept for a
+contrast: segregating in its two groups together with a pooled minor allele
+frequency above `min_maf` (strict, the reference method's rule). Windows of `window_snps` kept sites
 moving by `step_snps`, complete windows only. Fst: Hudson, the ratio of the
 summed numerators and denominators of the window. Dxy: the summed per-site
 divergence between the groups over the callable bases (global mask, region
-set) between the window's first and last SNP. Each pair is computed once (A
-before B). One job per pair and chromosome, then one gather per pair.
+set) between the window's first and last SNP; sites under the frequency filter
+add no divergence while their bases stay in the denominator, as in the
+reference method, which lowers Dxy slightly (divergence windowed-fst-hudson).
+Each contrast is computed once (A before B). One job per contrast and
+chromosome, then one gather per contrast.
 """
 from __future__ import annotations
 
@@ -20,7 +23,8 @@ from pathlib import Path
 import numpy as np
 
 from . import params
-from .genotypes import pair_genotypes, region_mask
+from .genotypes import contrast_genotypes, region_mask
+from .groups import contrast_groups
 from .inputcheck import chromosome_lengths
 from .mask import load_bool_array, mask_path, read_samples
 from .tables import concat_tsv, write_tsv
@@ -45,7 +49,7 @@ def window_bounds(n_sites: int, size: int, step: int) -> list[tuple[int, int]]:
 
 
 def keep_sites(ac_a: np.ndarray, ac_b: np.ndarray, min_maf: float) -> np.ndarray:
-    """Sites segregating in the pair whose pooled minor allele frequency exceeds `min_maf`."""
+    """Sites segregating in the two groups together whose pooled minor allele frequency exceeds `min_maf`."""
     ac = np.asarray(ac_a) + np.asarray(ac_b)
     n = ac.sum(axis=1)
     minor = ac.min(axis=1)
@@ -81,9 +85,9 @@ def compute_chromosome(cfg: dict, zarr: Path, chrom: str, samples_tsv: Path, con
     import allel2
 
     s = ANALYSIS.settings(cfg)
-    groups = tuple(contrast.split("_vs_"))
+    groups = contrast_groups(contrast)
     group_of = {c: g for _v, c, g in read_samples(samples_tsv)}
-    pos, gt_a, gt_b = pair_genotypes(zarr, chrom, ANALYSIS.regions(cfg), groups, group_of, "windowed_fst_dxy")
+    pos, gt_a, gt_b = contrast_genotypes(zarr, chrom, ANALYSIS.regions(cfg), groups, group_of, "windowed_fst_dxy")
     rows = []
     if len(pos):
         ac_a, ac_b = _counts(gt_a), _counts(gt_b)
