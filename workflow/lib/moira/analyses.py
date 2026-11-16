@@ -15,7 +15,7 @@ CATEGORIES: dict[str, str] = {"structure": "Structure", "diversity": "Diversity"
                               "selection": "Selection", "ai": "AI report", "control": "Control"}
 
 # Analyses that have rules in the workflow so far; enabling any other only warns.
-IMPLEMENTED: set[str] = {"pca", "localpca", "admixture", "pi_theta_tajima", "fst", "doubletons", "roh", "ld_decay", "pong", "gone2", "stairway_plot", "panmixia"}
+IMPLEMENTED: set[str] = {"pca", "localpca", "admixture", "pi_theta_tajima", "fst", "doubletons", "roh", "ld_decay", "pong", "gone2", "stairway_plot", "panmixia", "h12"}
 
 ANALYSES: dict[str, dict] = {
     # structure

@@ -119,6 +119,12 @@ analyses: []        # e.g. [pca, localpca, fst, gone2]; optional module pong (wi
 #     use_mask: true        # on the global callable mask
 #     chromosomes: []       # default: all autosomes
 #     region_set: null
+#   h12:                  # needs a phased VCF (input.vcf.phased), skipped otherwise
+#     window_snps: 1000     # consecutive, non-overlapping windows; the incomplete last one is dropped
+#     min_maf: 0.01         # within the group; sites with a missing haplotype are dropped
+#     use_mask: true        # on the group's callable mask
+#     chromosomes: []       # default: all autosomes
+#     region_set: null
 seed: 42
 # dashboard: true    # results/<dataset>/dashboard.html, one offline page with every figure and
 #                    # table (adds the PNG format to figures.formats); false turns it off
