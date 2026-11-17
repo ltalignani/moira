@@ -2,6 +2,9 @@
 # data stages and the callable-site mask.
 import re
 import shlex
+from typing import NamedTuple
+
+from moira import haplotypes as moira_haplotypes
 
 CHECK_DIR = RESULTS / "prep" / "input_check"
 
@@ -333,15 +336,14 @@ rule stage_group:
 
 
 # ---- haplotype source and phased VCF stages -----------------------------------
-from moira import haplotypes as moira_haplotypes
-
 HAPLOTYPE_SOURCE = moira_haplotypes.source(config)
+FROM_PHASED_VCF = HAPLOTYPE_SOURCE == "phased_vcf"  # haplotypes read from the phased VCF's stages
 PHASED = None  # what the phased VCF holds, read at workflow start
 PHASED_STAGES = STAGES / "phased"
 RECONCILIATION = RESULTS / "prep" / "phased_vcf" / "reconciliation.tsv"
 RECONCILED_CHROMS = set()  # chromosomes some haplotype-based analysis reads from the phased VCF
 
-if HAPLOTYPE_SOURCE == "phased_vcf" and any(moira_haplotypes.needs_haplotypes(a) for a in config["analyses"]):
+if FROM_PHASED_VCF and any(moira_haplotypes.needs_haplotypes(a) for a in config["analyses"]):
     try:
         PHASED = moira_haplotypes.read_phased(config, GROUPS)
     except moira_config.ConfigError as exc:
@@ -353,18 +355,25 @@ if HAPLOTYPE_SOURCE == "phased_vcf" and any(moira_haplotypes.needs_haplotypes(a)
         warn(moira_haplotypes.missing_chromosomes_message(_absent))
 
 
+class HaplotypeInputs(NamedTuple):
+    groups: list  # groups that run
+    chroms: list  # chromosomes analysed
+    notes: list  # dashboard notes
+    tables: list  # extra dashboard tables
+
+
 def haplotype_inputs(name, chroms):
-    """For an enabled haplotype-based analysis: (groups that run, chromosomes,
-    dashboard notes, extra dashboard tables). No group when there are no phased
+    """For an enabled haplotype-based analysis: no group when there are no phased
     haplotypes; with the phased VCF, the minimum group size is checked again on the
     samples it holds and the chromosomes it lacks are left out."""
     min_size = config["min_group_size"]
     if HAPLOTYPE_SOURCE is None:
         warn(f"{name} needs a phased VCF (no input.phased_vcf and input.vcf.phased is false): skipped")
-        return [], [], ["skipped: no phased VCF and the raw VCF is not declared phased"], []
-    if HAPLOTYPE_SOURCE == "raw":
+        return HaplotypeInputs([], [], ["skipped: no phased VCF and the raw VCF is not declared phased"], [])
+    if not FROM_PHASED_VCF:
         policy = moira_groups.group_policy(name, GROUPS, min_size)
-        return [g for g in GROUPS if policy[g] != "skip"], chroms, ["haplotypes: raw VCF (declared phased)"], []
+        return HaplotypeInputs([g for g in GROUPS if policy[g] != "skip"], chroms,
+                               ["haplotypes: raw VCF (declared phased)"], [])
     present = PHASED["groups"]
     policy = moira_groups.group_policy(name, present, min_size)
     for g in GROUPS:
@@ -376,37 +385,41 @@ def haplotype_inputs(name, chroms):
                                        if config["input"]["vcf"]["phased"] else "")
     if kept:
         TARGETS.append(RECONCILIATION)
-    return ([g for g in GROUPS if policy[g] != "skip"], kept,
-            [note, "sites of the phased VCF kept and left out per chromosome: see the reconciliation table"],
-            [RECONCILIATION] if kept else [])
+    return HaplotypeInputs([g for g in GROUPS if policy[g] != "skip"], kept,
+                           [note, "sites of the phased VCF kept and left out per chromosome: see the "
+                                  "reconciliation table"],
+                           [RECONCILIATION] if kept else [])
 
 
 def h12_bcf(group, chrom, masked):
-    """The group's phased data of H12: from the phased VCF or the raw VCF."""
+    """The group's phased haplotypes for H12: the phased VCF's or the raw VCF's group stage."""
     masking = "masked" if masked else "unmasked"
-    if HAPLOTYPE_SOURCE == "phased_vcf":
+    if FROM_PHASED_VCF:
         return PHASED_STAGES / "group" / group / masking / f"{chrom}.bcf"
     return STAGES / "group" / group / masking / "biallelic" / f"{chrom}.bcf"
 
 
 def haplotype_zarr(profile, chrom):
-    """A filter profile's zarr of phased data: from the phased VCF or the raw VCF."""
-    if HAPLOTYPE_SOURCE == "phased_vcf":
+    """A filter profile's zarr of phased haplotypes: from the phased VCF or the raw VCF."""
+    if FROM_PHASED_VCF:
         return PHASED_STAGES / "profile" / profile / f"{chrom}.zarr"
     return STAGES / "profile" / profile / f"{chrom}.zarr"
 
 
+def reconciliation_counts(chrom):
+    """The phased stage's table of sites kept and left out on a chromosome."""
+    return PHASED_STAGES / f"{chrom}.counts.tsv"
+
+
 def reconciliation_input(chrom):
     """The reconciliation table of a chromosome when read from the phased VCF."""
-    return [PHASED_STAGES / f"{chrom}.counts.tsv"] if HAPLOTYPE_SOURCE == "phased_vcf" else []
+    return [reconciliation_counts(chrom)] if FROM_PHASED_VCF else []
 
 
 def reconciliation_option(chrom):
-    """The reconciliation table of a chromosome, as an option of a haplotype-based
-    analysis' script (logged there), or nothing."""
-    if HAPLOTYPE_SOURCE != "phased_vcf":
-        return ""
-    return f"--reconciliation {shlex.quote(str(PHASED_STAGES / f'{chrom}.counts.tsv'))}"
+    """The reconciliation table as an option of a haplotype-based analysis' script
+    (logged there), or nothing."""
+    return " ".join(f"--reconciliation {shlex.quote(str(p))}" for p in reconciliation_input(chrom))
 
 
 rule stage_phased:
@@ -416,7 +429,7 @@ rule stage_phased:
         samples=CHECK_DIR / "samples.tsv",
     output:
         multiext(str(PHASED_STAGES / "{chrom}"), ".bcf", ".bcf.csi"),
-        counts=PHASED_STAGES / "{chrom}.counts.tsv",
+        counts=reconciliation_counts("{chrom}"),
     params:
         cfg=cfg_json("input"),
         script=STAGE_SCRIPT,
@@ -458,7 +471,7 @@ rule stage_phased_group:
         RESULTS / "benchmarks" / "stage_phased_group.{group}.{masking}.{chrom}.tsv"
     shell:
         "python {params.script:q} group --config-json {params.cfg:q} --group {wildcards.group} "
-        "--chrom {wildcards.chrom} --kind biallelic --masked {wildcards.masking} "
+        "--chrom {wildcards.chrom} --kind biallelic --masked {wildcards.masking} --present-only "
         "--samples {input.samples:q} --src {input.src:q} --out {params.bcf:q} 2> {log:q}"
 
 
@@ -509,7 +522,7 @@ rule stage_phased_zarr:
 
 rule prep_phased_reconciliation:
     input:
-        lambda wc: [PHASED_STAGES / f"{c}.counts.tsv" for c in CHROMS if c in RECONCILED_CHROMS],
+        lambda wc: [reconciliation_counts(c) for c in CHROMS if c in RECONCILED_CHROMS],
     output:
         RECONCILIATION,
     params:

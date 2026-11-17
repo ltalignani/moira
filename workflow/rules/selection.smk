@@ -10,16 +10,15 @@ H12_MASKED = use_mask(config, "h12")
 H12_GROUPS, H12_CHROMS, H12_FIGURES = [], [], []
 
 if enable_analysis("h12", moira_h12):
-    H12_GROUPS, H12_CHROMS, _notes, _tables = haplotype_inputs("h12", moira_h12.ANALYSIS.chromosomes(config))
-    if HAPLOTYPE_SOURCE and not H12_GROUPS:
+    _hap = haplotype_inputs("h12", moira_h12.ANALYSIS.chromosomes(config))
+    H12_GROUPS, H12_CHROMS = (_hap.groups if _hap.chroms else []), _hap.chroms
+    if HAPLOTYPE_SOURCE and not _hap.groups:
         warn("h12: no group reaches the minimum group size; no H12 computed")
-    if not H12_CHROMS:
-        H12_GROUPS = []
     H12_FIGURES = figure_files(H12_DIR / "figures", [figure_name("h12", "scan", g) for g in H12_GROUPS])
     TARGETS += [*(H12_DIR / f"{g}.h12.tsv" for g in H12_GROUPS), *H12_FIGURES]
     dashboard_entry("h12", "H12 (Garud) in fixed SNP windows", H12_FIGURES,
-                    [*(H12_DIR / f"{g}.h12.tsv" for g in H12_GROUPS), *_tables], _h12,
-                    ["h12-site-filter", "scikit-allel2-version"], _notes)
+                    [*(H12_DIR / f"{g}.h12.tsv" for g in H12_GROUPS), *_hap.tables], _h12,
+                    ["h12-site-filter", "scikit-allel2-version"], _hap.notes)
 
 
 rule selection_h12_scan:
@@ -114,17 +113,18 @@ _xpehh = moira_xpehh.ANALYSIS.settings(config)
 XPEHH_CONTRASTS, XPEHH_CHROMS, XPEHH_FIGURES = [], [], []
 
 if enable_analysis("xpehh", moira_xpehh):
-    _groups, XPEHH_CHROMS, _notes, _tables = haplotype_inputs("xpehh", moira_xpehh.ANALYSIS.chromosomes(config))
+    _hap = haplotype_inputs("xpehh", moira_xpehh.ANALYSIS.chromosomes(config))
+    XPEHH_CHROMS = _hap.chroms
     if HAPLOTYPE_SOURCE and XPEHH_CHROMS:
-        XPEHH_CONTRASTS = scan_contrasts("xpehh", _groups)
+        XPEHH_CONTRASTS = scan_contrasts("xpehh", _hap.groups)
     XPEHH_FIGURES = figure_files(XPEHH_DIR / "figures",
                                  [figure_name("xpehh", "scan", c) for c in XPEHH_CONTRASTS])
     TARGETS += [*(XPEHH_DIR / f"{c}.xpehh.tsv" for c in XPEHH_CONTRASTS), *XPEHH_FIGURES]
     dashboard_entry("xpehh", "XP-EHH (standardised over the genome)", XPEHH_FIGURES,
-                    [*(XPEHH_DIR / f"{c}.xpehh.tsv" for c in XPEHH_CONTRASTS), *_tables], _xpehh,
+                    [*(XPEHH_DIR / f"{c}.xpehh.tsv" for c in XPEHH_CONTRASTS), *_hap.tables], _xpehh,
                     ["xpehh-standardization", "scikit-allel2-version"],
                     ["A_vs_B: A is the first group in alphabetical order; XP-EHH > 0 means longer haplotypes in A",
-                     *_notes])
+                     *_hap.notes])
 
 WINDOWED_DIR = RESULTS / "selection" / "windowed_fst_dxy"
 WINDOWED_SCRIPT = Path(workflow.basedir) / "scripts" / "selection_windowed_fst_dxy.py"

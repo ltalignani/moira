@@ -11,7 +11,7 @@ input:
   # Haplotype source: the phased VCF if given, else the raw VCF if `phased: true`, else those analyses are skipped.
   # Used only at the raw VCF's biallelic PASS SNPs with the same REF and ALT (other sites counted, not used);
   # vcf.rename applies to it; group samples or chromosomes it lacks are left out of those analyses with a warning;
-  # unphased calls ('/') stop the input check, or past its scan are set missing and counted.
+  # unphased calls ('/') stop the input check, or past its scan are set missing (counted at the kept sites).
   reference: /path/to/reference.fa
   metadata: {table: /path/to/samples.meta.txt, grouping_column: population}
 genome:

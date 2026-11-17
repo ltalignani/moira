@@ -209,12 +209,16 @@ def _samples(vcf: Path) -> list[str]:
 
 
 def group_stage(cfg: dict, group: str, chrom: str, kind: str, masked: bool,
-                samples_tsv: Path, src: Path, out: Path) -> None:
-    """The group's samples present in `src` (a phased stage may lack some)."""
+                samples_tsv: Path, src: Path, out: Path, present_only: bool = False) -> None:
+    """The group's samples; with `present_only` (the phased stage, which may lack
+    some, already warned at workflow start), only those `src` holds."""
     out.parent.mkdir(parents=True, exist_ok=True)
     names = out.with_suffix(".names.txt")
-    present = set(_samples(src))
-    names.write_text("".join(f"{c}\n" for _v, c, g in read_samples(samples_tsv) if g == group and c in present))
+    members = [c for _v, c, g in read_samples(samples_tsv) if g == group]
+    if present_only:
+        present = set(_samples(src))
+        members = [c for c in members if c in present]
+    names.write_text("".join(f"{c}\n" for c in members))
     mask = f"-T {_q(mask_bed(cfg, group, chrom))} " if masked else ""
     if kind == "biallelic":
         sel = "-m2 -M2 -v snps -f 'PASS,.'"
@@ -228,6 +232,10 @@ def group_stage(cfg: dict, group: str, chrom: str, kind: str, masked: bool,
     finally:
         names.unlink(missing_ok=True)
     _index(out)
+
+
+def _fields(lines):
+    return (line.rstrip("\n").split("\t") for line in lines)
 
 
 def _phased_call(gt_field: str, counts: dict) -> str:
@@ -267,14 +275,13 @@ def phased(cfg: dict, chrom: str, samples_tsv: Path, raw: Path, out: Path, count
             writer.stdin.write(line)
             if line.startswith("#CHROM"):
                 break
-        records = (line.rstrip("\n").split("\t") for line in reader.stdout)
-        a, b = itertools.tee(records)
-        raw_iter = (line.rstrip("\n").split("\t") for line in raw_sites.stdout)
-        for keep, f in zip(reconcile(((x[1], x[3], x[4]) for x in a), raw_iter, counts), b):
+        records, for_reconcile = itertools.tee(_fields(reader.stdout))
+        sites = ((rec[1], rec[3], rec[4]) for rec in for_reconcile)  # POS, REF, ALT
+        for keep, rec in zip(reconcile(sites, _fields(raw_sites.stdout), counts), records):
             if keep:
-                f[6] = "PASS"
-                f[9:] = [_phased_call(x, counts) for x in f[9:]]
-                writer.stdin.write("\t".join(f) + "\n")
+                rec[6] = "PASS"
+                rec[9:] = [_phased_call(call, counts) for call in rec[9:]]
+                writer.stdin.write("\t".join(rec) + "\n")
         writer.stdin.close()
     names_txt.unlink(missing_ok=True)
     rename_tsv.unlink(missing_ok=True)
@@ -309,6 +316,7 @@ def main(argv=None) -> int:
     ap.add_argument("--group")
     ap.add_argument("--kind")
     ap.add_argument("--masked", default="masked")
+    ap.add_argument("--present-only", action="store_true")
     ap.add_argument("--samples", type=Path)
     ap.add_argument("--src", type=Path)
     ap.add_argument("--raw", type=Path)
@@ -334,7 +342,8 @@ def main(argv=None) -> int:
     elif a.cmd == "plink":
         to_plink(a.src, a.out)
     elif a.cmd == "group":
-        group_stage(cfg, a.group, a.chrom, a.kind, a.masked == "masked", a.samples, a.src, a.out)
+        group_stage(cfg, a.group, a.chrom, a.kind, a.masked == "masked", a.samples, a.src, a.out,
+                    a.present_only)
     elif a.cmd == "phased":
         phased(cfg, a.chrom, a.samples, a.raw, a.out, a.counts)
     elif a.cmd == "phased-profile":

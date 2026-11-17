@@ -311,6 +311,27 @@ def test_an_unphased_genotype_in_the_phased_vcf_fails_the_input_check(run_snakem
     assert "unphased genotypes ('/')" in res.stdout + res.stderr and "phased VCF" in res.stdout + res.stderr
 
 
+def test_the_phased_vcf_is_checked_even_when_the_raw_vcf_has_a_problem(run_snakemake, synthetic, derived, tmp_path):
+    def unphase_first(_chrom, recs):
+        gts = recs[0][5]
+        i = next(i for i, g in enumerate(gts) if "|" in g and "." not in g)
+        gts[i] = gts[i].replace("|", "/")
+        return recs
+
+    files = _phased_variant(derived, tmp_path, unphase_first)
+    manifest = tmp_path / "checksums.txt"
+    manifest.write_text("0" * 64 + "  other.vcf.gz\n")
+    cfg, path = make_cfg(tmp_path, synthetic, derived)
+    cfg["input"]["phased_vcf"]["files"] = [str(f) for f in files]
+    cfg["input"]["vcf"]["checksums"] = str(manifest)
+    path.write_text(yaml.safe_dump(cfg))
+    res = run_snakemake(path, str(results(cfg) / "prep" / "input_check" / "report.json"))
+    assert res.returncode != 0
+    log = res.stdout + res.stderr
+    assert "checksum manifest has no entry" in log
+    assert "unphased genotypes ('/') were found in the phased VCF" in log
+
+
 def test_a_chromosome_split_over_two_phased_files_is_refused(run_snakemake, synthetic, derived, tmp_path):
     extra = tmp_path / "extra.chr1.vcf.gz"
     _write_phased(extra, "chr1", derived["names"], derived["records"]["chr1"][-5:])

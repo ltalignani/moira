@@ -21,6 +21,7 @@ from pathlib import Path
 from .analyses import ANALYSES
 from .config import ConfigError
 from .groups import apply_rename, read_rename
+from .tables import read_tsv
 
 RECONCILE_COLUMNS = ["chrom", "kept", "absent_from_raw", "allele_mismatch", "raw_only", "unphased_calls"]
 
@@ -163,6 +164,11 @@ def indexed_contigs(path: Path) -> set[str]:
     return present
 
 
+def missing_group_samples(groups: dict[str, list[str]], codes: set[str]) -> list[str]:
+    """Samples of the groups (sample codes) the phased VCF does not hold."""
+    return [c for m in groups.values() for c in m if c not in codes]
+
+
 def missing_samples_message(missing: list[str]) -> str:
     return (f"{len(missing)} sample(s) of the groups are not in the phased VCF and are left out of the "
             "haplotype-based analyses: " + ", ".join(missing[:20]) + (" ..." if len(missing) > 20 else ""))
@@ -174,12 +180,10 @@ def missing_chromosomes_message(chroms: list[str]) -> str:
 
 def reconciliation_line(path: Path) -> str:
     """One log line from a reconciliation table of the phased stage."""
-    from .tables import read_tsv
-
     r = read_tsv(path)[0]
     return (f"phased VCF sites of {r['chrom']}: {r['kept']} kept; left out: {r['absent_from_raw']} absent from the "
             f"raw biallelic stage, {r['allele_mismatch']} allele mismatch; {r['raw_only']} raw sites without a "
-            f"phased record; {r['unphased_calls']} unphased calls set missing")
+            f"phased record; {r['unphased_calls']} unphased calls set missing at the kept sites")
 
 
 def read_phased(cfg: dict, groups: dict[str, list[str]]) -> dict:
@@ -196,5 +200,4 @@ def read_phased(cfg: dict, groups: dict[str, list[str]]) -> dict:
         codes |= set(apply_rename(vcf_samples(f), rename).values())
         chroms |= indexed_contigs(f)
     present = {g: [c for c in m if c in codes] for g, m in groups.items()}
-    missing = [c for m in groups.values() for c in m if c not in codes]
-    return {"groups": present, "missing_samples": missing, "chroms": chroms}
+    return {"groups": present, "missing_samples": missing_group_samples(groups, codes), "chroms": chroms}

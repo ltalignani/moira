@@ -23,7 +23,7 @@ from .groups import (
     read_rename,
     read_table,
 )
-from .haplotypes import missing_chromosomes_message, missing_samples_message
+from .haplotypes import missing_chromosomes_message, missing_group_samples, missing_samples_message
 
 
 def _run(cmd: list[str]) -> str:
@@ -152,16 +152,16 @@ def check_phased(cfg: dict, fai: dict[str, int], groups: dict[str, list[str]], s
                  errors: list[str], warnings: list[str]) -> dict:
     """The phased VCF (input.phased_vcf): files and indexes, contigs against the
     reference index, each chromosome in at most one file, the same samples in
-    every file, diploid phased genotypes on the bounded scan. Returns its report
-    section; chromosomes and group samples it lacks are warnings."""
+    every file, diploid phased genotypes on the bounded scan (checked whatever the
+    raw VCF's problems). Returns its report section; chromosomes and group samples
+    it lacks are warnings."""
     files = [Path(f) for f in cfg["input"]["phased_vcf"]["files"]]
     section = {"files": [str(f) for f in files]}
-    for f in files:
-        if not f.is_file():
-            errors.append(f"phased VCF not found: {f}")
-        elif not _has_index(f):
-            errors.append(f"no index for the phased VCF {f} (expected {f.name}.tbi or {f.name}.csi)")
-    if errors:
+    unreadable = [f"phased VCF not found: {f}" if not f.is_file() else
+                  f"no index for the phased VCF {f} (expected {f.name}.tbi or {f.name}.csi)"
+                  for f in files if not f.is_file() or not _has_index(f)]
+    if unreadable:
+        errors.extend(unreadable)
         return section
     chroms = list(cfg["genome"]["chromosomes"])
     holders: dict[str, list[Path]] = {c: [] for c in chroms}
@@ -185,7 +185,7 @@ def check_phased(cfg: dict, fai: dict[str, int], groups: dict[str, list[str]], s
     except ConfigError as exc:
         errors.append(f"phased VCF: {exc}")
         codes = set(per_file[0])
-    missing = [c for m in groups.values() for c in m if c not in codes]
+    missing = missing_group_samples(groups, codes)
     if missing:
         warnings.append(missing_samples_message(missing))
     present = [c for c in chroms if holders[c]]
@@ -193,9 +193,8 @@ def check_phased(cfg: dict, fai: dict[str, int], groups: dict[str, list[str]], s
     if absent:
         warnings.append(missing_chromosomes_message(absent))
     seen: dict = {}
-    if not errors:
-        for chrom in present:
-            _scan_genotypes(holders[chrom][0], chrom, scan, seen)
+    for chrom in present:
+        _scan_genotypes(holders[chrom][0], chrom, scan, seen)
     if seen.get("ploidy"):
         errors.append(f"ploidy: only diploid genotypes are supported; found in the phased VCF {seen['ploidy']}")
     if seen.get("unphased"):
