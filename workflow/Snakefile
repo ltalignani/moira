@@ -135,10 +135,11 @@ include: "rules/validation.smk"
 include: "rules/dashboard.smk"
 
 
+from moira import analyses as moira_analyses  # noqa: E402
 from moira.analyses import IMPLEMENTED  # noqa: E402
 
 for _a in config["analyses"]:
-    if _a not in IMPLEMENTED:
+    if _a not in IMPLEMENTED and not moira_analyses.ANALYSES.get(_a, {}).get("standalone"):
         warn(f"analysis '{_a}' is enabled but has no rule yet in this version of Moira; ignored")
 
 _disk = moira_stages.disk_warning(config)

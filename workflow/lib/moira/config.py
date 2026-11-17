@@ -163,12 +163,19 @@ def validate(cfg: dict, check_binaries: bool = True) -> dict:
     return cfg
 
 
+def load(paths) -> dict:
+    """The config files merged in order (later files override earlier ones, as
+    Snakemake's --configfile does), not validated."""
+    cfg: dict = {}
+    for f in paths:
+        _deep_update(cfg, yaml.safe_load(Path(f).read_text()) or {})
+    return cfg
+
+
 def main(argv=None) -> int:
     """python -m moira.config CONFIG [LOCAL_CONFIG...] : validate and exit 0/1."""
     argv = sys.argv[1:] if argv is None else argv
-    cfg: dict = {}
-    for f in argv:
-        _deep_update(cfg, yaml.safe_load(Path(f).read_text()) or {})
+    cfg = load(argv)
     try:
         validate(cfg)
     except ConfigError as exc:

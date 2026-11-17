@@ -36,6 +36,32 @@ the divergences register that concern it. It may hold sample identifiers: keep
 it local. `dashboard: false` turns it off. An analysis appears in it by
 declaring its section with `dashboard_entry(...)` next to its targets.
 
+## MCP server
+
+`workflow/scripts/moira_mcp.py` is an MCP server (stdio) through which Claude can
+inspect Moira for one dataset: validate the config, dry-run a target, list the
+analyses and their state, list and read the logs, read the validation report.
+It needs the MCP Python SDK in the Snakemake environment
+(`pip install mcp==2.3.0` in `moira-snakemake`). Register it in Claude Code from
+the directory you run Moira in, with the dataset's config files:
+
+```
+claude mcp add moira -- /path/to/envs/moira-snakemake/bin/python \
+    /path/to/moira/workflow/scripts/moira_mcp.py \
+    --configfile config/<dataset>.yaml config/local.yaml
+```
+
+The config files are fixed at launch: Claude can neither pick others nor edit
+them. The server is read-only unless the dataset config sets
+`control.allow_run: true`; Claude can then start a run of `all`, `validate`,
+`dashboard` or a file under results/<dataset> (in the background, one at a time,
+on at most `control.max_cores` cores, default 1, with the local profile) and
+follow it with `run_status`. There is no shell access, no forced rerun and no
+deletion of results. Every call is logged to
+results/<dataset>/logs/mcp/calls.jsonl. To look up genes around a selection
+signal, a snpEff agent skill can be used alongside it, on the snpEff database
+the selection annotation module builds in scratch.
+
 ## Synthetic dataset and tests
 
 A small seeded synthetic dataset (3 groups x 10 diploids, 3 chromosomes,

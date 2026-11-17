@@ -1,0 +1,213 @@
+[
+  {
+    "annotations": {
+      "destructive_hint": false,
+      "idempotent_hint": true,
+      "open_world_hint": false,
+      "read_only_hint": true
+    },
+    "description": "Dry run of a target (all, validate, dashboard, or a path relative to the results directory): the number of jobs per rule that a run would execute. Nothing is run.",
+    "input_schema": {
+      "properties": {
+        "target": {
+          "default": "all",
+          "title": "Target",
+          "type": "string"
+        }
+      },
+      "title": "dry_runArguments",
+      "type": "object"
+    },
+    "name": "dry_run",
+    "output_schema": {
+      "additionalProperties": true,
+      "title": "dry_runDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "destructive_hint": false,
+      "idempotent_hint": true,
+      "open_world_hint": false,
+      "read_only_hint": true
+    },
+    "description": "Every analysis Moira knows: category, whether the config enables it, whether it has rules yet, and its state (up to date, N jobs to run, not enabled, no rules yet, standalone), from a dry run.",
+    "input_schema": {
+      "properties": {},
+      "title": "list_analysesArguments",
+      "type": "object"
+    },
+    "name": "list_analyses",
+    "output_schema": {
+      "additionalProperties": true,
+      "title": "list_analysesDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "destructive_hint": false,
+      "idempotent_hint": true,
+      "open_world_hint": false,
+      "read_only_hint": true
+    },
+    "description": "Log files of the runs (paths relative to the logs directory, with their size), optionally only those of one analysis; at most 500.",
+    "input_schema": {
+      "properties": {
+        "analysis": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Analysis"
+        }
+      },
+      "title": "list_logsArguments",
+      "type": "object"
+    },
+    "name": "list_logs",
+    "output_schema": {
+      "additionalProperties": true,
+      "title": "list_logsDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "destructive_hint": false,
+      "idempotent_hint": true,
+      "open_world_hint": false,
+      "read_only_hint": true
+    },
+    "description": "The last lines (default 200, at most 2000) of a log file, by its path relative to the logs directory (as list_logs gives it).",
+    "input_schema": {
+      "properties": {
+        "lines": {
+          "default": 200,
+          "title": "Lines",
+          "type": "integer"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "title": "read_logArguments",
+      "type": "object"
+    },
+    "name": "read_log",
+    "output_schema": {
+      "additionalProperties": true,
+      "title": "read_logDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "destructive_hint": false,
+      "idempotent_hint": true,
+      "open_world_hint": false,
+      "read_only_hint": true
+    },
+    "description": "The validation report (validation/report.tsv: one row per reference compared) and its status, written by the validate target.",
+    "input_schema": {
+      "properties": {},
+      "title": "read_validation_reportArguments",
+      "type": "object"
+    },
+    "name": "read_validation_report",
+    "output_schema": {
+      "additionalProperties": true,
+      "title": "read_validation_reportDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "destructive_hint": false,
+      "idempotent_hint": true,
+      "open_world_hint": false,
+      "read_only_hint": true
+    },
+    "description": "State of a run started by run_target: running or finished (with its exit code), and the end of its log.",
+    "input_schema": {
+      "properties": {
+        "run_id": {
+          "title": "Run Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id"
+      ],
+      "title": "run_statusArguments",
+      "type": "object"
+    },
+    "name": "run_status",
+    "output_schema": {
+      "additionalProperties": true,
+      "title": "run_statusDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "destructive_hint": false,
+      "idempotent_hint": false,
+      "open_world_hint": false,
+      "read_only_hint": false
+    },
+    "description": "Start a run of a target (all, validate, dashboard, or a path relative to the results directory) in the background on `cores` cores. Allowed only when the dataset config sets control.allow_run; at most control.max_cores cores (default 1); one run at a time. Returns the run id for run_status.",
+    "input_schema": {
+      "properties": {
+        "cores": {
+          "default": 1,
+          "title": "Cores",
+          "type": "integer"
+        },
+        "target": {
+          "default": "all",
+          "title": "Target",
+          "type": "string"
+        }
+      },
+      "title": "run_targetArguments",
+      "type": "object"
+    },
+    "name": "run_target",
+    "output_schema": {
+      "additionalProperties": true,
+      "title": "run_targetDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "destructive_hint": false,
+      "idempotent_hint": true,
+      "open_world_hint": false,
+      "read_only_hint": true
+    },
+    "description": "Validate the launch config files: schema, analysis requirements and external binaries. Returns valid, the errors and the warnings.",
+    "input_schema": {
+      "properties": {},
+      "title": "validate_configArguments",
+      "type": "object"
+    },
+    "name": "validate_config",
+    "output_schema": {
+      "additionalProperties": true,
+      "title": "validate_configDictOutput",
+      "type": "object"
+    }
+  }
+]

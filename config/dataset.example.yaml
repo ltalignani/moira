@@ -172,5 +172,8 @@ analyses: []        # e.g. [pca, localpca, fst, gone2]; optional module pong (wi
 #       c2: 99              # BayPass |C2| pooled over contrasts
 #     peak_spacing: 200000  # XP-EHH peaks per contrast and chromosome at least this far apart (bp)
 seed: 42
+# control:           # MCP server (workflow/scripts/moira_mcp.py), see README
+#   allow_run: false   # true lets the MCP client start runs (otherwise read-only)
+#   max_cores: 1       # cores a run started through the MCP server may use
 # dashboard: true    # results/<dataset>/dashboard.html, one offline page with every figure and
 #                    # table (adds the PNG format to figures.formats); false turns it off

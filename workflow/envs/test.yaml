@@ -24,3 +24,4 @@ dependencies:
   - pip:
       - scikit-allel2==2.0.0
       - zarr==3.4.2
+      - mcp==2.3.0  # MCP server tests
