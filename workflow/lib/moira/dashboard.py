@@ -247,6 +247,8 @@ def _input_check(page: Page, report: dict) -> None:
             *([f"Samples: {k.replace('_', ' ')}", _value(v)] for k, v in samples.items()),
             *([f"Sites: {k.replace('_', ' ')}", _value(v)] for k, v in (report.get("sites") or {}).items()),
             *([f"Phasing: {k}", _value(v)] for k, v in (report.get("phasing") or {}).items()),
+            *([f"Phased VCF: {k.replace('_', ' ')}", ", ".join(v) or "none"]
+              for k, v in (report.get("phased_vcf") or {}).items()),
             ["Minimum group size", report.get("min_group_size", "")],
             ["Groups under the minimum", ", ".join(report.get("small_groups") or []) or "none"]]
     page.table(["", ""], rows, filterable=False)

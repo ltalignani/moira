@@ -1,7 +1,8 @@
 """XP-EHH between two population groups per SNP (scikit-allel2), from phased data.
 
 Input: the `xpehh` filter-profile stage (biallelic PASS SNPs, global callable
-mask), restricted to the region set if given. Sites kept for a contrast: no
+mask) of the phased haplotypes (moira.haplotypes: the phased VCF, else the raw
+VCF when declared phased), restricted to the region set if given. Sites kept for a contrast: no
 missing haplotype in either group and a pooled minor allele count above
 floor(min_maf x haplotypes of the contrast) (the reference method's rule).
 XP-EHH on physical positions (no genetic map, no gap limit), edges included by
@@ -24,6 +25,7 @@ import numpy as np
 from . import params
 from .genotypes import contrast_genotypes
 from .groups import contrast_groups
+from .haplotypes import reconciliation_line
 from .mask import read_samples
 from .tables import read_tsv, write_tsv
 
@@ -62,9 +64,12 @@ def standardize_genome(raw: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
     return {c: (v - mean) / sd for c, v in raw.items()}
 
 
-def compute_chromosome(cfg: dict, zarr: Path, chrom: str, samples_tsv: Path, contrast: str, out: Path) -> None:
+def compute_chromosome(cfg: dict, zarr: Path, chrom: str, samples_tsv: Path, contrast: str, out: Path,
+                       reconciliation: Path | None = None) -> None:
     import allel2
 
+    if reconciliation:
+        print(f"xpehh: {contrast} {chrom}: {reconciliation_line(reconciliation)}", file=sys.stderr)
     s = ANALYSIS.settings(cfg)
     groups = contrast_groups(contrast)
     group_of = {c: g for _v, c, g in read_samples(samples_tsv)}
@@ -110,6 +115,7 @@ def main(argv=None) -> int:
     c.add_argument("--chrom", required=True)
     c.add_argument("--samples", required=True, type=Path)
     c.add_argument("--contrast", required=True)
+    c.add_argument("--reconciliation", type=Path)
     c.add_argument("--out", required=True, type=Path)
     g = sub.add_parser("gather")
     g.add_argument("--contrast", required=True)
@@ -123,7 +129,8 @@ def main(argv=None) -> int:
     p.add_argument("--figdir", required=True, type=Path)
     a = ap.parse_args(argv)
     if a.cmd == "compute":
-        compute_chromosome(json.loads(a.config_json), a.zarr, a.chrom, a.samples, a.contrast, a.out)
+        compute_chromosome(json.loads(a.config_json), a.zarr, a.chrom, a.samples, a.contrast, a.out,
+                           a.reconciliation)
     elif a.cmd == "gather":
         gather(a.contrast, a.parts, a.out)
     else:

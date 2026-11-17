@@ -7,18 +7,27 @@ Stage chain (per chromosome, in the scratch directory):
    -> profile/<name>: global mask, MAF and missingness filters, LD pruning
       and its formats (bcf, vcf.gz, zarr, plink)
    -> group/<group>/<masked|unmasked>/<biallelic|multiallelic>: per-group subsets
+Phased VCF (input.phased_vcf, read only by the haplotype-based analyses):
+  phased (samples renamed and kept as for the raw VCF, reconciled with the raw
+  biallelic stage, unphased calls set missing)
+   -> phased/group/<group>/<masked|unmasked>: per-group subsets (H12)
+   -> phased/profile/<name>: a filter profile and its vcf.gz, zarr (XP-EHH)
 """
 from __future__ import annotations
 
 import argparse
+import itertools
 import json
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
+from .groups import apply_rename, read_rename
+from .haplotypes import RECONCILE_COLUMNS, reconcile
 from .inputcheck import index_counts
 from .mask import mask_bed, read_samples
+from .tables import concat_tsv, write_tsv
 
 # variant types excluded from the multiallelic stage: indels, MNPs, spanning alleles (*), others
 NON_SNP = "indels,mnps,bnd,other,overlap"
@@ -194,11 +203,18 @@ def to_plink(src: Path, prefix: Path) -> None:
         f"--make-bed --out {_q(prefix)} > /dev/null")
 
 
+def _samples(vcf: Path) -> list[str]:
+    return subprocess.run(["bcftools", "query", "-l", str(vcf)], capture_output=True, text=True,
+                          check=True).stdout.split()
+
+
 def group_stage(cfg: dict, group: str, chrom: str, kind: str, masked: bool,
                 samples_tsv: Path, src: Path, out: Path) -> None:
+    """The group's samples present in `src` (a phased stage may lack some)."""
     out.parent.mkdir(parents=True, exist_ok=True)
     names = out.with_suffix(".names.txt")
-    names.write_text("".join(f"{c}\n" for _v, c, g in read_samples(samples_tsv) if g == group))
+    present = set(_samples(src))
+    names.write_text("".join(f"{c}\n" for _v, c, g in read_samples(samples_tsv) if g == group and c in present))
     mask = f"-T {_q(mask_bed(cfg, group, chrom))} " if masked else ""
     if kind == "biallelic":
         sel = "-m2 -M2 -v snps -f 'PASS,.'"
@@ -214,10 +230,79 @@ def group_stage(cfg: dict, group: str, chrom: str, kind: str, masked: bool,
     _index(out)
 
 
+def _phased_call(gt_field: str, counts: dict) -> str:
+    """The call with an unphased genotype ('/') set missing ('.|.'), counted
+    unless already missing."""
+    gt, sep, rest = gt_field.partition(":")
+    if "/" not in gt:
+        return gt_field
+    if "." not in gt:
+        counts["unphased_calls"] += 1
+    return ".|." + sep + rest
+
+
+def phased(cfg: dict, chrom: str, samples_tsv: Path, raw: Path, out: Path, counts_out: Path) -> None:
+    """The phased VCF's records of `chrom` at the raw biallelic stage's sites with
+    the same REF and ALT (FILTER set to PASS), samples renamed as for the raw VCF
+    and restricted to those of the sample table; the counts by reason go to
+    `counts_out` (moira.haplotypes.RECONCILE_COLUMNS)."""
+    files = [f for f in cfg["input"]["phased_vcf"]["files"] if index_counts(Path(f)).get(chrom, 0) > 0]
+    if len(files) != 1:
+        raise SystemExit(f"{chrom} must be in exactly one phased VCF, found it in {len(files)}")
+    names = _samples(Path(files[0]))
+    code = apply_rename(names, read_rename(cfg))
+    wanted = {c for _v, c, _g in read_samples(samples_tsv)}
+    out.parent.mkdir(parents=True, exist_ok=True)
+    names_txt, rename_tsv = out.with_suffix(".names.txt"), out.with_suffix(".rename.tsv")
+    names_txt.write_text("".join(f"{n}\n" for n in names if code[n] in wanted))
+    rename_tsv.write_text("".join(f"{n}\t{code[n]}\n" for n in names if code[n] in wanted))
+    counts = {"unphased_calls": 0}
+    read_cmd = (f"bcftools view -r {_q(chrom)} -S {_q(names_txt)} -Ou {_q(files[0])} "
+                f"| bcftools reheader -s {_q(rename_tsv)} | bcftools view -Ov")
+    with subprocess.Popen(["bash", "-o", "pipefail", "-c", read_cmd], stdout=subprocess.PIPE, text=True) as reader, \
+            subprocess.Popen(["bcftools", "query", "-f", "%POS\t%REF\t%ALT\n", str(raw)], stdout=subprocess.PIPE,
+                             text=True) as raw_sites, \
+            subprocess.Popen(["bcftools", "view", "-Ob", "-o", str(out)], stdin=subprocess.PIPE, text=True) as writer:
+        for line in reader.stdout:
+            writer.stdin.write(line)
+            if line.startswith("#CHROM"):
+                break
+        records = (line.rstrip("\n").split("\t") for line in reader.stdout)
+        a, b = itertools.tee(records)
+        raw_iter = (line.rstrip("\n").split("\t") for line in raw_sites.stdout)
+        for keep, f in zip(reconcile(((x[1], x[3], x[4]) for x in a), raw_iter, counts), b):
+            if keep:
+                f[6] = "PASS"
+                f[9:] = [_phased_call(x, counts) for x in f[9:]]
+                writer.stdin.write("\t".join(f) + "\n")
+        writer.stdin.close()
+    names_txt.unlink(missing_ok=True)
+    rename_tsv.unlink(missing_ok=True)
+    if reader.returncode or raw_sites.returncode or writer.returncode:
+        raise SystemExit(f"phased stage of {chrom}: bcftools failed")
+    _index(out)
+    row = {"chrom": chrom, **counts}
+    write_tsv(counts_out, RECONCILE_COLUMNS, [row])
+    print(f"phased stage of {chrom} from {files[0]}: " + ", ".join(f"{k} {row[k]}" for k in RECONCILE_COLUMNS[1:]),
+          file=sys.stderr)
+
+
+def phased_profile(cfg: dict, name: str, chrom: str, src: Path, out: Path, masked: bool) -> None:
+    """A filter profile of the phased stage, as an indexed vcf.gz."""
+    filt, final = out.parent / f"{chrom}.filtered.bcf", out.parent / f"{chrom}.final.bcf"
+    try:
+        filtered(cfg, name, chrom, src, filt, masked)
+        finalize(cfg, name, chrom, filt, final)
+        to_vcf(final, out)
+    finally:
+        for f in (filt, final, Path(str(final) + ".csi")):
+            f.unlink(missing_ok=True)
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("cmd", choices=["subset", "biallelic", "multiallelic", "filtered", "finalize",
-                                    "vcf", "zarr", "plink", "group"])
+                                    "vcf", "zarr", "plink", "group", "phased", "phased-profile", "concat"])
     ap.add_argument("--config-json")
     ap.add_argument("--chrom")
     ap.add_argument("--profile")
@@ -226,6 +311,9 @@ def main(argv=None) -> int:
     ap.add_argument("--masked", default="masked")
     ap.add_argument("--samples", type=Path)
     ap.add_argument("--src", type=Path)
+    ap.add_argument("--raw", type=Path)
+    ap.add_argument("--counts", type=Path)
+    ap.add_argument("--parts", nargs="*", type=Path)
     ap.add_argument("--out", type=Path, required=True)
     a = ap.parse_args(argv)
     cfg = json.loads(a.config_json) if a.config_json else {}
@@ -247,6 +335,12 @@ def main(argv=None) -> int:
         to_plink(a.src, a.out)
     elif a.cmd == "group":
         group_stage(cfg, a.group, a.chrom, a.kind, a.masked == "masked", a.samples, a.src, a.out)
+    elif a.cmd == "phased":
+        phased(cfg, a.chrom, a.samples, a.raw, a.out, a.counts)
+    elif a.cmd == "phased-profile":
+        phased_profile(cfg, a.profile, a.chrom, a.src, a.out, a.masked == "masked")
+    elif a.cmd == "concat":
+        concat_tsv(a.parts, a.out)
     return 0
 
 

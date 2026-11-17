@@ -23,6 +23,7 @@ from .groups import (
     read_rename,
     read_table,
 )
+from .haplotypes import missing_chromosomes_message, missing_samples_message
 
 
 def _run(cmd: list[str]) -> str:
@@ -147,6 +148,61 @@ def _verify_checksums(manifest: Path, files: list[Path], errors: list) -> None:
                           "(corrupted or incomplete transfer?)")
 
 
+def check_phased(cfg: dict, fai: dict[str, int], groups: dict[str, list[str]], scan: int,
+                 errors: list[str], warnings: list[str]) -> dict:
+    """The phased VCF (input.phased_vcf): files and indexes, contigs against the
+    reference index, each chromosome in at most one file, the same samples in
+    every file, diploid phased genotypes on the bounded scan. Returns its report
+    section; chromosomes and group samples it lacks are warnings."""
+    files = [Path(f) for f in cfg["input"]["phased_vcf"]["files"]]
+    section = {"files": [str(f) for f in files]}
+    for f in files:
+        if not f.is_file():
+            errors.append(f"phased VCF not found: {f}")
+        elif not _has_index(f):
+            errors.append(f"no index for the phased VCF {f} (expected {f.name}.tbi or {f.name}.csi)")
+    if errors:
+        return section
+    chroms = list(cfg["genome"]["chromosomes"])
+    holders: dict[str, list[Path]] = {c: [] for c in chroms}
+    for f in files:
+        header, counts = _header_contigs(f), index_counts(f)
+        for chrom in chroms:
+            if counts.get(chrom, 0) > 0:
+                holders[chrom].append(f)
+            if header.get(chrom) is not None and chrom in fai and header[chrom] != fai[chrom]:
+                errors.append(f"contig {chrom}: length {header[chrom]} in the phased VCF {f.name} but "
+                              f"{fai[chrom]} in the reference index")
+    for chrom, held in holders.items():
+        if len(held) > 1:
+            errors.append(f"contig {chrom} is in more than one phased VCF file: " + ", ".join(f.name for f in held))
+    per_file = [_run(["bcftools", "query", "-l", str(f)]).split() for f in files]
+    for f, s in zip(files[1:], per_file[1:]):
+        if set(s) != set(per_file[0]):
+            errors.append(f"the phased VCF {f.name} does not hold the same samples as {files[0].name}")
+    try:
+        codes = set(apply_rename(per_file[0], read_rename(cfg)).values())
+    except ConfigError as exc:
+        errors.append(f"phased VCF: {exc}")
+        codes = set(per_file[0])
+    missing = [c for m in groups.values() for c in m if c not in codes]
+    if missing:
+        warnings.append(missing_samples_message(missing))
+    present = [c for c in chroms if holders[c]]
+    absent = [c for c in chroms if not holders[c]]
+    if absent:
+        warnings.append(missing_chromosomes_message(absent))
+    seen: dict = {}
+    if not errors:
+        for chrom in present:
+            _scan_genotypes(holders[chrom][0], chrom, scan, seen)
+    if seen.get("ploidy"):
+        errors.append(f"ploidy: only diploid genotypes are supported; found in the phased VCF {seen['ploidy']}")
+    if seen.get("unphased"):
+        errors.append("phasing: unphased genotypes ('/') were found in the phased VCF (input.phased_vcf)")
+    return {**section, "chromosomes": present, "missing_chromosomes": absent, "samples_missing": missing}
+
+
 def check(cfg: dict) -> tuple[dict, list[str], list[tuple[str, str, str]]]:
     """Return (report, errors, sample rows [(vcf_name, code, group)])."""
     errors: list[str] = []
@@ -225,9 +281,13 @@ def check(cfg: dict) -> tuple[dict, list[str], list[tuple[str, str, str]]]:
         errors.append(f"ploidy: only diploid genotypes are supported; found {seen['ploidy']}")
     if declared and seen.get("unphased"):
         errors.append("phasing: input.vcf.phased is true but unphased genotypes ('/') were found")
-    if not declared and observed == "phased":
-        warnings.append("the VCF looks phased but input.vcf.phased is false; "
+    if not declared and observed == "phased" and not (cfg["input"].get("phased_vcf") or {}).get("files"):
+        warnings.append("the VCF looks phased but input.vcf.phased is false and no input.phased_vcf is given; "
                         "haplotype-based analyses will be skipped")
+
+    phased_section = None
+    if (cfg["input"].get("phased_vcf") or {}).get("files"):
+        phased_section = check_phased(cfg, fai, groups, scan, errors, warnings)
 
     sites = {"total": 0, "variant": 0, "multiallelic": 0, "spanning_alleles": 0, "indels": 0, "dropped": 0}
     if not errors:
@@ -251,6 +311,7 @@ def check(cfg: dict) -> tuple[dict, list[str], list[tuple[str, str, str]]]:
         "small_groups": [g for g, m in groups.items() if len(m) < min_size],
         "sites": sites,
         "phasing": {"declared": declared, "observed": observed},
+        **({"phased_vcf": phased_section} if phased_section is not None else {}),
         "warnings": warnings,
         "errors": errors,
     }

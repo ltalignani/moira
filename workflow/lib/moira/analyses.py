@@ -8,6 +8,8 @@
 samples); absent = analysis does not use the mask.
 `small_groups`: what to do with groups under min_group_size: "skip" (message,
 no result) or "warn" (run, with a warning). Absent = no minimum.
+`needs_haplotypes`: the analysis reads phased haplotypes (moira.haplotypes picks
+their source: the phased VCF, else the raw VCF declared phased, else skipped).
 """
 
 # Analysis categories (CONTEXT.md), in report order; "ai" and "control" are optional layers.
@@ -36,8 +38,9 @@ ANALYSES: dict[str, dict] = {
                       "species": ["mutation_rate", "generation_time"]},
     "panmixia": {"category": "demography", "mask_scope": "global", "small_groups": "skip"},
     # selection
-    "h12": {"category": "selection", "mask_scope": "group", "small_groups": "skip"},
-    "xpehh": {"category": "selection", "mask_scope": "global", "small_groups": "skip"},
+    "h12": {"category": "selection", "mask_scope": "group", "small_groups": "skip", "needs_haplotypes": True},
+    "xpehh": {"category": "selection", "mask_scope": "global", "small_groups": "skip",
+              "needs_haplotypes": True},
     "windowed_fst_dxy": {"category": "selection", "mask_scope": "global", "small_groups": "skip"},
     "baypass": {"category": "selection", "mask_scope": "global", "small_groups": "skip", "tools": ["baypass"]},
     "selection_annotation": {"category": "selection", "needs": ["input.annotation"]},

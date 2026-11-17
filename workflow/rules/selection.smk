@@ -1,4 +1,4 @@
-# Selection: H12 per group in fixed SNP windows (phased data); XP-EHH (phased data),
+# Selection: H12 per group in fixed SNP windows (phased haplotypes); XP-EHH (phased haplotypes),
 # windowed Fst/Dxy per contrast; BayPass with one shared Omega.
 from moira import h12 as moira_h12
 from moira.figures import figure_name
@@ -10,30 +10,28 @@ H12_MASKED = use_mask(config, "h12")
 H12_GROUPS, H12_CHROMS, H12_FIGURES = [], [], []
 
 if enable_analysis("h12", moira_h12):
-    if not config["input"]["vcf"]["phased"]:
-        warn("h12 needs a phased VCF (input.vcf.phased is false): skipped")
-    else:
-        _policy = moira_groups.group_policy("h12", GROUPS, config["min_group_size"])
-        H12_GROUPS = [g for g in GROUPS if _policy[g] != "skip"]
-        H12_CHROMS = moira_h12.ANALYSIS.chromosomes(config)
-        if not H12_GROUPS:
-            warn("h12: no group reaches the minimum group size; no H12 computed")
-        H12_FIGURES = figure_files(H12_DIR / "figures", [figure_name("h12", "scan", g) for g in H12_GROUPS])
-        TARGETS += [*(H12_DIR / f"{g}.h12.tsv" for g in H12_GROUPS), *H12_FIGURES]
+    H12_GROUPS, H12_CHROMS, _notes, _tables = haplotype_inputs("h12", moira_h12.ANALYSIS.chromosomes(config))
+    if HAPLOTYPE_SOURCE and not H12_GROUPS:
+        warn("h12: no group reaches the minimum group size; no H12 computed")
+    if not H12_CHROMS:
+        H12_GROUPS = []
+    H12_FIGURES = figure_files(H12_DIR / "figures", [figure_name("h12", "scan", g) for g in H12_GROUPS])
+    TARGETS += [*(H12_DIR / f"{g}.h12.tsv" for g in H12_GROUPS), *H12_FIGURES]
     dashboard_entry("h12", "H12 (Garud) in fixed SNP windows", H12_FIGURES,
-                    [H12_DIR / f"{g}.h12.tsv" for g in H12_GROUPS], _h12,
-                    ["h12-site-filter", "scikit-allel2-version"],
-                    [] if config["input"]["vcf"]["phased"] else ["skipped: the VCF is not declared phased"])
+                    [*(H12_DIR / f"{g}.h12.tsv" for g in H12_GROUPS), *_tables], _h12,
+                    ["h12-site-filter", "scikit-allel2-version"], _notes)
 
 
 rule selection_h12_scan:
     input:
-        bcf=STAGES / "group" / "{group}" / ("masked" if H12_MASKED else "unmasked") / "biallelic" / "{chrom}.bcf",
+        bcf=lambda wc: h12_bcf(wc.group, wc.chrom, H12_MASKED),
+        reconciliation=lambda wc: reconciliation_input(wc.chrom),
     output:
         H12_DIR / "chromosomes" / "{group}" / "{chrom}.tsv",
     params:
         cfg=cfg_json("params", "regions", analysis="h12"),
         script=H12_SCRIPT,
+        reconciliation=lambda wc: reconciliation_option(wc.chrom),
     log:
         RESULTS / "logs" / "selection_h12_scan" / "{group}.{chrom}.log",
     conda:
@@ -45,7 +43,7 @@ rule selection_h12_scan:
         RESULTS / "benchmarks" / "selection_h12_scan" / "{group}.{chrom}.tsv"
     shell:
         "python {params.script:q} scan --config-json {params.cfg:q} --group {wildcards.group} "
-        "--chrom {wildcards.chrom} --bcf {input.bcf:q} --out {output:q} 2> {log:q}"
+        "--chrom {wildcards.chrom} --bcf {input.bcf:q} {params.reconciliation} --out {output:q} 2> {log:q}"
 
 
 rule selection_h12_gather:
@@ -98,10 +96,13 @@ from moira import windowed_fst_dxy as moira_windowed
 from moira import xpehh as moira_xpehh
 
 
-def scan_contrasts(name):
-    """Contrasts between groups reaching the minimum size, each once (A before B)."""
-    policy = moira_groups.group_policy(name, GROUPS, config["min_group_size"])
-    kept = moira_groups.symmetric_contrasts(CONTRASTS, [g for g in GROUPS if policy[g] != "skip"])
+def scan_contrasts(name, groups=None):
+    """Contrasts between groups reaching the minimum size (or between `groups`),
+    each once (A before B)."""
+    if groups is None:
+        policy = moira_groups.group_policy(name, GROUPS, config["min_group_size"])
+        groups = [g for g in GROUPS if policy[g] != "skip"]
+    kept = moira_groups.symmetric_contrasts(CONTRASTS, groups)
     if not kept:
         warn(f"{name}: fewer than 2 groups reach the minimum group size; nothing computed")
     return kept
@@ -113,19 +114,17 @@ _xpehh = moira_xpehh.ANALYSIS.settings(config)
 XPEHH_CONTRASTS, XPEHH_CHROMS, XPEHH_FIGURES = [], [], []
 
 if enable_analysis("xpehh", moira_xpehh):
-    if not config["input"]["vcf"]["phased"]:
-        warn("xpehh needs a phased VCF (input.vcf.phased is false): skipped")
-    else:
-        XPEHH_CONTRASTS = scan_contrasts("xpehh")
-        XPEHH_CHROMS = moira_xpehh.ANALYSIS.chromosomes(config)
-        XPEHH_FIGURES = figure_files(XPEHH_DIR / "figures",
-                                     [figure_name("xpehh", "scan", c) for c in XPEHH_CONTRASTS])
-        TARGETS += [*(XPEHH_DIR / f"{c}.xpehh.tsv" for c in XPEHH_CONTRASTS), *XPEHH_FIGURES]
+    _groups, XPEHH_CHROMS, _notes, _tables = haplotype_inputs("xpehh", moira_xpehh.ANALYSIS.chromosomes(config))
+    if HAPLOTYPE_SOURCE and XPEHH_CHROMS:
+        XPEHH_CONTRASTS = scan_contrasts("xpehh", _groups)
+    XPEHH_FIGURES = figure_files(XPEHH_DIR / "figures",
+                                 [figure_name("xpehh", "scan", c) for c in XPEHH_CONTRASTS])
+    TARGETS += [*(XPEHH_DIR / f"{c}.xpehh.tsv" for c in XPEHH_CONTRASTS), *XPEHH_FIGURES]
     dashboard_entry("xpehh", "XP-EHH (standardised over the genome)", XPEHH_FIGURES,
-                    [XPEHH_DIR / f"{c}.xpehh.tsv" for c in XPEHH_CONTRASTS], _xpehh,
+                    [*(XPEHH_DIR / f"{c}.xpehh.tsv" for c in XPEHH_CONTRASTS), *_tables], _xpehh,
                     ["xpehh-standardization", "scikit-allel2-version"],
-                    ["A_vs_B: A is the first group in alphabetical order; XP-EHH > 0 means longer haplotypes in A"]
-                    + ([] if config["input"]["vcf"]["phased"] else ["skipped: the VCF is not declared phased"]))
+                    ["A_vs_B: A is the first group in alphabetical order; XP-EHH > 0 means longer haplotypes in A",
+                     *_notes])
 
 WINDOWED_DIR = RESULTS / "selection" / "windowed_fst_dxy"
 WINDOWED_SCRIPT = Path(workflow.basedir) / "scripts" / "selection_windowed_fst_dxy.py"
@@ -146,13 +145,15 @@ if enable_analysis("windowed_fst_dxy", moira_windowed):
 
 rule selection_xpehh_compute:
     input:
-        zarr=STAGES / "profile" / _xpehh["profile"] / "{chrom}.zarr",
+        zarr=lambda wc: haplotype_zarr(_xpehh["profile"], wc.chrom),
         samples=CHECK_DIR / "samples.tsv",
+        reconciliation=lambda wc: reconciliation_input(wc.chrom),
     output:
         XPEHH_DIR / "chromosomes" / "{contrast}" / "{chrom}.tsv",
     params:
         cfg=cfg_json("params", "regions", analysis="xpehh"),
         script=XPEHH_SCRIPT,
+        reconciliation=lambda wc: reconciliation_option(wc.chrom),
     wildcard_constraints:
         contrast="|".join(re.escape(c) for c in XPEHH_CONTRASTS) or "^$",
     log:
@@ -167,7 +168,7 @@ rule selection_xpehh_compute:
     shell:
         "python {params.script:q} compute --config-json {params.cfg:q} --zarr {input.zarr:q} "
         "--chrom {wildcards.chrom} --samples {input.samples:q} --contrast {wildcards.contrast:q} "
-        "--out {output:q} 2> {log:q}"
+        "{params.reconciliation} --out {output:q} 2> {log:q}"
 
 
 rule selection_xpehh_gather:

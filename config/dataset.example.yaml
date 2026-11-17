@@ -5,6 +5,13 @@ paths: {results: /path/to/results, scratch: /path/to/scratch}
 input:
   vcf: {files: [/path/to/raw.all_sites.vcf.gz], sites: all, phased: false}
   # add `ancestral: AA` to vcf (the INFO field of the ancestral allele) for an unfolded SFS (Stairway Plot 2)
+  # phased_vcf:         # optional statistically phased genotypes (SHAPEIT, Beagle; variants only is fine),
+  #   files: [/path/to/phased.chr1.bcf, /path/to/phased.chr2.vcf.gz]   # indexed; each chromosome in one file at most
+  # read only by the haplotype-based analyses (h12, xpehh); masks, groups and every other analysis use the raw VCF.
+  # Haplotype source: the phased VCF if given, else the raw VCF if `phased: true`, else those analyses are skipped.
+  # Used only at the raw VCF's biallelic PASS SNPs with the same REF and ALT (other sites counted, not used);
+  # vcf.rename applies to it; group samples or chromosomes it lacks are left out of those analyses with a warning;
+  # unphased calls ('/') stop the input check, or past its scan are set missing and counted.
   reference: /path/to/reference.fa
   metadata: {table: /path/to/samples.meta.txt, grouping_column: population}
 genome:
@@ -119,14 +126,14 @@ analyses: []        # e.g. [pca, localpca, fst, gone2]; optional module pong (wi
 #     use_mask: true        # on the global callable mask
 #     chromosomes: []       # default: all autosomes
 #     region_set: null
-#   h12:                  # needs a phased VCF (input.vcf.phased), skipped otherwise
+#   h12:                  # needs phased haplotypes (input.phased_vcf or vcf.phased), skipped otherwise
 #     window_snps: 1000     # consecutive, non-overlapping windows; the incomplete last one is dropped
 #     min_maf: 0.01         # within the group; sites with a missing haplotype are dropped
 #     use_mask: true        # on the group's callable mask
 #     chromosomes: []       # default: all autosomes
 #     region_set: null
-#   xpehh:                # every contrast A_vs_B once (A first in alphabetical order); needs a
-#                         # phased VCF, skipped otherwise; XP-EHH > 0: longer haplotypes in A
+#   xpehh:                # every contrast A_vs_B once (A first in alphabetical order); needs phased
+#                         # haplotypes, skipped otherwise; XP-EHH > 0: longer haplotypes in A
 #     min_maf: 0.05         # pooled minor allele count above floor(min_maf x haplotypes of the contrast)
 #     min_ehh: 0.05
 #     include_edges: true   # physical positions, no gap limit; standardised over the genome per contrast

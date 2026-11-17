@@ -21,6 +21,10 @@ validated (schema, analysis requirements, external binaries) before any job.
 Use `config/dataset.example.yaml` and `config/local.example.yaml` as starting
 points; `config/local.yaml` is untracked and holds machine-specific values.
 API keys never go in a config (environment variables only).
+A statistically phased VCF made outside Moira (variants only, one file per
+chromosome is fine) can be given as `input.phased_vcf`: only the haplotype-based
+analyses (H12, XP-EHH) read it, at the raw VCF's biallelic PASS SNPs with the
+same alleles; everything else still comes from the raw VCF.
 `species.mutation_rate` is per site per generation (never per year), shared by
 GONE2 and Stairway Plot 2; a value outside 1e-10 to 1e-7 draws a warning.
 

@@ -10,7 +10,8 @@ chromosome with fewer kept sites gives no window (divergence h12-site-filter).
 Per window: H1, H12, H123 and H2/H1 (column h1_2, the reference method's name)
 from scikit-allel2's garud_h; start and end are the positions of the window's
 first and last SNP.
-The analysis needs a phased VCF (input.vcf.phased); groups under the minimum
+The analysis needs phased haplotypes (moira.haplotypes: the phased VCF's group
+stage, else the raw VCF's when declared phased); groups under the minimum
 group size are skipped.
 """
 from __future__ import annotations
@@ -25,6 +26,7 @@ import numpy as np
 
 from . import params
 from .genotypes import in_regions
+from .haplotypes import reconciliation_line
 from .tables import concat_tsv, write_tsv
 
 DEFAULTS = {"window_snps": 1000, "min_maf": 0.01}
@@ -94,9 +96,12 @@ def read_haplotypes(bcf: Path, chrom: str, regions: list[dict] | None, counts: d
         raise SystemExit(f"h12: bcftools query failed on {bcf}")
 
 
-def scan_chromosome(cfg: dict, group: str, chrom: str, bcf: Path, out: Path) -> None:
+def scan_chromosome(cfg: dict, group: str, chrom: str, bcf: Path, out: Path,
+                    reconciliation: Path | None = None) -> None:
     import allel2
 
+    if reconciliation:
+        print(f"h12: {group} {chrom}: {reconciliation_line(reconciliation)}", file=sys.stderr)
     s = ANALYSIS.settings(cfg)
     size = s["window_snps"]
     buf_pos, buf_hap, rows = np.zeros(0, dtype="i8"), None, []
@@ -131,6 +136,7 @@ def main(argv=None) -> int:
     c.add_argument("--group", required=True)
     c.add_argument("--chrom", required=True)
     c.add_argument("--bcf", required=True, type=Path)
+    c.add_argument("--reconciliation", type=Path)
     c.add_argument("--out", required=True, type=Path)
     g = sub.add_parser("gather")
     g.add_argument("--parts", nargs="+", required=True, type=Path)
@@ -143,7 +149,7 @@ def main(argv=None) -> int:
     p.add_argument("--figdir", required=True, type=Path)
     a = ap.parse_args(argv)
     if a.cmd == "scan":
-        scan_chromosome(json.loads(a.config_json), a.group, a.chrom, a.bcf, a.out)
+        scan_chromosome(json.loads(a.config_json), a.group, a.chrom, a.bcf, a.out, a.reconciliation)
     elif a.cmd == "gather":
         concat_tsv(a.parts, a.out)
     else:
