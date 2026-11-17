@@ -64,6 +64,10 @@ _Avoid_: phasing the dataset (the other analyses never read haplotypes)
 The data stage holding the haplotypes Moira's phasing estimated from the biallelic SNPs of the raw VCF, every group sample phased together; calls missing in the raw VCF stay missing. Unlike the phased VCF, Moira derives it.
 _Avoid_: phased VCF (that name is kept for the user-supplied file)
 
+**Genetic map**:
+The genetic position (in centimorgans) along each chromosome, given by the user instead of a constant recombination rate; the phasing reads it, a constant rate is turned into a linear map.
+_Avoid_: recombination map file, gmap (SHAPEIT5's own format name)
+
 **Haplotype source**:
 Where the haplotype-based analyses take their haplotypes from, decided once per run: the phased VCF or the phased stage (never both), else the raw VCF when it is declared phased, else none (those analyses are skipped).
 
