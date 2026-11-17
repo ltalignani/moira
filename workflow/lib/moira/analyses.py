@@ -8,6 +8,7 @@
 samples); absent = analysis does not use the mask.
 `small_groups`: what to do with groups under min_group_size: "skip" (message,
 no result) or "warn" (run, with a warning). Absent = no minimum.
+`requires_any_analyses`: at least one of these analyses must be enabled.
 `needs_haplotypes`: the analysis reads phased haplotypes (moira.haplotypes picks
 their source: the phased VCF, else the raw VCF declared phased, else skipped).
 """
@@ -17,7 +18,8 @@ CATEGORIES: dict[str, str] = {"structure": "Structure", "diversity": "Diversity"
                               "selection": "Selection", "ai": "AI report", "control": "Control"}
 
 # Analyses that have rules in the workflow so far; enabling any other only warns.
-IMPLEMENTED: set[str] = {"pca", "localpca", "admixture", "pi_theta_tajima", "fst", "doubletons", "roh", "ld_decay", "pong", "gone2", "stairway_plot", "panmixia", "h12", "xpehh", "windowed_fst_dxy", "baypass"}
+IMPLEMENTED: set[str] = {"pca", "localpca", "admixture", "pi_theta_tajima", "fst", "doubletons", "roh", "ld_decay", "pong", "gone2", "stairway_plot", "panmixia", "h12", "xpehh", "windowed_fst_dxy", "baypass",
+                        "selection_annotation"}
 
 ANALYSES: dict[str, dict] = {
     # structure
@@ -43,7 +45,8 @@ ANALYSES: dict[str, dict] = {
               "needs_haplotypes": True},
     "windowed_fst_dxy": {"category": "selection", "mask_scope": "global", "small_groups": "skip"},
     "baypass": {"category": "selection", "mask_scope": "global", "small_groups": "skip", "tools": ["baypass"]},
-    "selection_annotation": {"category": "selection", "needs": ["input.annotation"]},
+    "selection_annotation": {"category": "selection", "needs": ["input.annotation"],
+                             "requires_any_analyses": ["h12", "xpehh", "baypass"]},
     # optional layers
     "ai_report": {"category": "ai", "needs": ["ai.provider"]},
     "mcp_server": {"category": "control"},

@@ -94,6 +94,9 @@ def problems(cfg: dict) -> list[str]:
         for other in spec.get("requires_analyses", []):
             if other not in cfg["analyses"]:
                 out.append(f"analysis '{name}' requires analysis '{other}' to be enabled")
+        anyof = spec.get("requires_any_analyses", [])
+        if anyof and not set(anyof) & set(cfg["analyses"]):
+            out.append(f"analysis '{name}' requires at least one of the analyses {', '.join(anyof)}")
         for tool in spec.get("tools", []):
             if tool not in (cfg.get("tools") or {}):
                 out.append(f"analysis '{name}' requires tools.{tool} (path of the {tool} binary)")

@@ -41,7 +41,7 @@ The user-supplied configuration of one dataset: raw VCF files, sample metadata t
 _Avoid_: settings, parameters file
 
 **Optional module**:
-An analysis or step that is off unless the dataset config enables it and supplies its inputs (inversion karyotyping, pong run alignment, selection annotation, gene-list export).
+An analysis or step that is off unless the dataset config enables it and supplies its inputs (inversion karyotyping, pong run alignment, selection annotation with its gene lists for the manual stage).
 _Avoid_: plugin, add-on
 
 **AI report**:

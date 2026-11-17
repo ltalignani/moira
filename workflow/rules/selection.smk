@@ -1,5 +1,6 @@
 # Selection: H12 per group in fixed SNP windows (phased haplotypes); XP-EHH (phased haplotypes),
-# windowed Fst/Dxy per contrast; BayPass with one shared Omega.
+# windowed Fst/Dxy per contrast; BayPass with one shared Omega; the selection annotation module
+# (outliers, nearest genes from snpEff, gene lists).
 from moira import h12 as moira_h12
 from moira.figures import figure_name
 
@@ -502,3 +503,139 @@ rule selection_baypass_figures:
     shell:
         "python {params.script:q} plot --config-json {params.cfg:q} --groups {params.groups:q} "
         "--outdir {params.outdir:q} --colors {input.colors:q} --figdir {params.figdir:q} 2> {log:q}"
+
+
+# ---- Selection annotation (optional module): outliers, nearest genes (snpEff), gene lists -------
+from moira import annotation as moira_annotation
+
+ANNOT_DIR = RESULTS / "selection" / "annotation"
+GENE_LIST_DIR = RESULTS / "selection" / "gene_lists"
+ANNOT_WORK = SCRATCH / "annotation"
+SNPEFF_DIR = SCRATCH / "snpeff"
+SNPEFF_DB = SNPEFF_DIR / "data" / moira_annotation.GENOME / "snpEffectPredictor.bin"
+ANNOT_SCRIPT = Path(workflow.basedir) / "scripts" / "selection_annotation.py"
+_annot = moira_annotation.ANALYSIS.settings(config)
+ANNOT_TABLES = [ANNOT_DIR / f"{n}.tsv" for n in moira_annotation.TABLE_NAMES]
+ANNOT_LISTS = []
+
+if enable_analysis("selection_annotation", moira_annotation):
+    ANNOT_LISTS = [GENE_LIST_DIR / f"{n}.txt"
+                   for n in moira_annotation.list_names(H12_GROUPS, XPEHH_CONTRASTS, BAYPASS_CONTRASTS)]
+    _missing = [m for m, ran in (("h12", H12_GROUPS), ("xpehh", XPEHH_CONTRASTS), ("baypass", BAYPASS_CONTRASTS))
+                if not ran]
+    _annot_notes = [f"percentiles: {moira_annotation.percentiles(config)}; XP-EHH peak spacing "
+                    f"{_annot['peak_spacing']} bp"]
+    if _missing:
+        _annot_notes.append(f"selection_annotation: {', '.join(_missing)} did not run (not enabled or skipped); "
+                            "no three-way intersection")
+        warn(_annot_notes[-1])
+    TARGETS += [ANNOT_DIR / "thresholds.tsv", *ANNOT_TABLES, *ANNOT_LISTS]
+    dashboard_entry("selection_annotation", "Selection outliers, nearest genes and gene lists", [],
+                    [ANNOT_DIR / "thresholds.tsv", ANNOT_DIR / "xpehh_peaks.tsv"], _annot, [], _annot_notes)
+
+
+rule selection_annotation_db:
+    input:
+        annotation=lambda wc: config["input"]["annotation"],
+        reference=lambda wc: config["input"]["reference"],
+    output:
+        SNPEFF_DB,
+    params:
+        script=ANNOT_SCRIPT,
+        dbdir=SNPEFF_DIR,
+    log:
+        RESULTS / "logs" / "selection_annotation_db.log",
+    conda:
+        "../envs/cli-genomics.yaml"
+    threads: 1
+    resources:
+        mem_mb=attempt_mem(4000),
+    benchmark:
+        RESULTS / "benchmarks" / "selection_annotation_db.tsv"
+    shell:
+        "python {params.script:q} build-db --annotation {input.annotation:q} --reference {input.reference:q} "
+        "--dbdir {params.dbdir:q} --mem-mb {resources.mem_mb} 2> {log:q}"
+
+
+rule selection_annotation_outliers:
+    input:
+        h12=[H12_DIR / f"{g}.h12.tsv" for g in H12_GROUPS],
+        xpehh=[XPEHH_DIR / f"{c}.xpehh.tsv" for c in XPEHH_CONTRASTS],
+        xtx=[BAYPASS_DIR / "xtx.tsv"] if BAYPASS_CONTRASTS else [],
+        c2=[BAYPASS_DIR / f"{c}.c2.tsv" for c in BAYPASS_CONTRASTS],
+    output:
+        thresholds=ANNOT_DIR / "thresholds.tsv",
+        table=ANNOT_WORK / "outliers.tsv",
+        bed=ANNOT_WORK / "outliers.bed",
+    params:
+        cfg=cfg_json("params", analysis="selection_annotation"),
+        script=ANNOT_SCRIPT,
+    log:
+        RESULTS / "logs" / "selection_annotation_outliers.log",
+    conda:
+        "../envs/python-popgen.yaml"
+    threads: 1
+    resources:
+        mem_mb=attempt_mem(4000),
+    benchmark:
+        RESULTS / "benchmarks" / "selection_annotation_outliers.tsv"
+    shell:
+        "python {params.script:q} outliers --config-json {params.cfg:q} --h12 {input.h12:q} "
+        "--xpehh {input.xpehh:q} --xtx {input.xtx:q} --c2 {input.c2:q} --thresholds {output.thresholds:q} "
+        "--table {output.table:q} --bed {output.bed:q} 2> {log:q}"
+
+
+rule selection_annotation_closest:
+    input:
+        bed=ANNOT_WORK / "outliers.bed",
+        db=SNPEFF_DB,
+    output:
+        ANNOT_WORK / "closest.bed",
+    params:
+        config=SNPEFF_DIR / "snpEff.config",
+        data=SNPEFF_DIR / "data",
+        genome=moira_annotation.GENOME,
+    log:
+        RESULTS / "logs" / "selection_annotation_closest.log",
+    conda:
+        "../envs/cli-genomics.yaml"
+    threads: 1
+    resources:
+        mem_mb=attempt_mem(4000),
+    benchmark:
+        RESULTS / "benchmarks" / "selection_annotation_closest.tsv"
+    shell:
+        "if [ -s {input.bed:q} ]; then snpEff -Xmx{resources.mem_mb}m closest -bed -config {params.config:q} "
+        "-dataDir \"$(cd {params.data:q} && pwd)\" {params.genome} {input.bed:q} > {output:q} 2> {log:q}; "
+        "else : > {output:q}; echo 'no outlier' > {log:q}; fi"
+
+
+rule selection_annotation_annotate:
+    input:
+        outliers=ANNOT_WORK / "outliers.tsv",
+        closest=ANNOT_WORK / "closest.bed",
+        annotation=lambda wc: config["input"]["annotation"],
+    output:
+        ANNOT_TABLES,
+        ANNOT_LISTS,
+    params:
+        script=ANNOT_SCRIPT,
+        h12_groups=H12_GROUPS,
+        xpehh_contrasts=XPEHH_CONTRASTS,
+        baypass_contrasts=BAYPASS_CONTRASTS,
+        outdir=ANNOT_DIR,
+        listdir=GENE_LIST_DIR,
+    log:
+        RESULTS / "logs" / "selection_annotation_annotate.log",
+    conda:
+        "../envs/python-popgen.yaml"
+    threads: 1
+    resources:
+        mem_mb=attempt_mem(2000),
+    benchmark:
+        RESULTS / "benchmarks" / "selection_annotation_annotate.tsv"
+    shell:
+        "python {params.script:q} annotate --outliers {input.outliers:q} --closest {input.closest:q} "
+        "--annotation {input.annotation:q} --h12-groups {params.h12_groups:q} "
+        "--xpehh-contrasts {params.xpehh_contrasts:q} --baypass-contrasts {params.baypass_contrasts:q} "
+        "--outdir {params.outdir:q} --listdir {params.listdir:q} 2> {log:q}"

@@ -13,6 +13,7 @@ input:
   # vcf.rename applies to it; group samples or chromosomes it lacks are left out of those analyses with a warning;
   # unphased calls ('/') stop the input check, or past its scan are set missing (counted at the kept sites).
   reference: /path/to/reference.fa
+  # annotation: /path/to/genes.gff3   # optional GFF3 (may be gzipped), needed by selection_annotation
   metadata: {table: /path/to/samples.meta.txt, grouping_column: population}
 genome:
   chromosomes:
@@ -23,7 +24,8 @@ species:            # no defaults: set what the enabled analyses need
   recombination_rate: 1.0e-8
   generation_time: 0.1
 analyses: []        # e.g. [pca, localpca, fst, gone2]; optional module pong (with admixture) aligns
-                    # the ADMIXTURE runs across K with pong (own conda env), see README
+                    # the ADMIXTURE runs across K with pong (own conda env), see README; optional
+                    # module selection_annotation (needs input.annotation and h12, xpehh or baypass)
 # params:           # per-analysis parameters; the values shown are the defaults
 #                   # every analysis accepts use_mask: false (no callable mask; for analyses
 #                   # reading a filter profile of the same name, the profile's mask is off)
@@ -161,6 +163,14 @@ analyses: []        # e.g. [pca, localpca, fst, gone2]; optional module pong (wi
 #     use_mask: true        # on the global callable mask
 #     chromosomes: []       # default: all autosomes
 #     region_set: null
+#   selection_annotation: # outliers, nearest genes (snpEff closest, database built from input.annotation)
+#                         # and gene lists (results/<dataset>/selection/gene_lists, one ID per line, no header)
+#     percentiles:          # outlier threshold per statistic, a value at or above it is an outlier
+#       h12: 99             # H12 windows pooled over groups
+#       xpehh: 99           # |XP-EHH| (standardised) pooled over contrasts
+#       xtxst: 99           # BayPass XtXst, genome-wide
+#       c2: 99              # BayPass |C2| pooled over contrasts
+#     peak_spacing: 200000  # XP-EHH peaks per contrast and chromosome at least this far apart (bp)
 seed: 42
 # dashboard: true    # results/<dataset>/dashboard.html, one offline page with every figure and
 #                    # table (adds the PNG format to figures.formats); false turns it off

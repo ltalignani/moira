@@ -101,6 +101,17 @@ BayPass estimates one Omega matrix (one job), then runs each slice of
 `params.baypass.snps_per_job` SNPs as its own job of `params.baypass.threads`
 threads with Omega fixed.
 
+The selection annotation module (`selection_annotation` in `analyses`, with
+`input.annotation` a GFF3) builds a snpEff database from the GFF3 and the reference,
+annotates the outliers of H12, XP-EHH and BayPass with their nearest genes and
+writes the gene lists of the manual enrichment step to
+results/<dataset>/selection/gene_lists. Its tests need snpEff on the PATH (in the
+test environment) and, for the three-method run, `MOIRA_BAYPASS`:
+
+```
+MOIRA_BAYPASS=/path/to/g_baypass pytest tests/test_selection_annotation_workflow.py
+```
+
 The panmixia test runs, per pair of groups, one job for the observed labelling and
 its block bootstrap plus one job per `params.panmixia.permutations_per_job`
 permutations: 11 jobs per pair by default (1000 permutations in shares of 100).
