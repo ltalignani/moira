@@ -55,9 +55,12 @@ The config files are fixed at launch: Claude can neither pick others nor edit
 them. The server is read-only unless the dataset config sets
 `control.allow_run: true`; Claude can then start a run of `all`, `validate`,
 `dashboard` or a file under results/<dataset> (in the background, one at a time,
-on at most `control.max_cores` cores, default 1, with the local profile) and
-follow it with `run_status`. There is no shell access, no forced rerun and no
-deletion of results. Every call is logged to
+on at most `control.max_cores` cores, default 1, with the local profile, and
+only while the config files have no problem) and follow it with `run_status`.
+There is no shell access, no forced rerun and no deletion of finished results
+(Snakemake itself removes the incomplete outputs of a failed job, as in any
+run). A second run on the same dataset started elsewhere is refused by
+Snakemake's directory lock. Every call, including a malformed one, is logged to
 results/<dataset>/logs/mcp/calls.jsonl. To look up genes around a selection
 signal, a snpEff agent skill can be used alongside it, on the snpEff database
 the selection annotation module builds in scratch.

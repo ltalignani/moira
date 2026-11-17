@@ -178,3 +178,40 @@ def test_allowed_run_goes_to_the_background_and_every_call_is_logged(synthetic, 
     assert calls[1]["outcome"] == "refused" and "already running" in calls[1]["message"]
     assert calls[-1]["tool"] == "run_status" and calls[-1]["outcome"] == "refused"
     assert all({"time", "duration_s"} <= set(c) for c in calls)
+
+
+def test_run_is_refused_when_the_config_has_problems(synthetic, tmp_path):
+    _, path = make_cfg(tmp_path, synthetic, control={"allow_run": "false", "max_cores": "4"})  # strings
+    r, = call(server_for(path), ("run_target", {"target": "all"}))
+    refused(r, "refused", "validate_config")
+
+
+def test_symlinks_and_the_results_directory_itself_are_refused(synthetic, tmp_path):
+    cfg, path = make_cfg(tmp_path, synthetic)
+    outside = tmp_path / "outside.txt"
+    outside.write_text("a\tb\nsecret\tvalue\n")
+    (results(cfg) / "logs").mkdir(parents=True)
+    (results(cfg) / "logs" / "link.log").symlink_to(outside)
+    (results(cfg) / "validation").mkdir(parents=True)
+    (results(cfg) / "validation" / "report.tsv").symlink_to(outside)
+    _, allowed = make_cfg(tmp_path / "run", synthetic, control={"allow_run": True})
+    listed, linked, report = call(server_for(path), ("list_logs", {}), ("read_log", {"path": "link.log"}),
+                                  ("read_validation_report", {}))
+    assert "link.log" not in {f["path"] for f in ok(listed)["logs"]}
+    refused(linked, "refused")
+    refused(report, "refused")
+    dot, = call(server_for(allowed), ("run_target", {"target": "."}))
+    refused(dot, "refused", "target")
+    bad_id, = call(server_for(allowed), ("run_status", {"run_id": "run-20260101-000000-1\n"}))
+    refused(bad_id, "unknown run")
+
+
+def test_calls_rejected_by_the_schema_are_logged_too(dataset):
+    cfg, path = dataset
+    log = results(cfg) / "logs" / "mcp" / "calls.jsonl"
+    before = len(log.read_text().splitlines()) if log.is_file() else 0
+    wrong, missing = call(server_for(path), ("read_log", {"path": "x.log", "lines": "many"}), ("run_status", {}))
+    assert wrong.is_error and missing.is_error
+    calls = [json.loads(x) for x in log.read_text().splitlines()[before:]]
+    assert [(c["tool"], c["outcome"]) for c in calls] == [("read_log", "error"), ("run_status", "error")]
+    assert calls[0]["arguments"] == {"path": "x.log", "lines": "many"}

@@ -166,7 +166,7 @@
       "open_world_hint": false,
       "read_only_hint": false
     },
-    "description": "Start a run of a target (all, validate, dashboard, or a path relative to the results directory) in the background on `cores` cores. Allowed only when the dataset config sets control.allow_run; at most control.max_cores cores (default 1); one run at a time. Returns the run id for run_status.",
+    "description": "Start a run of a target (all, validate, dashboard, or a path relative to the results directory) in the background on `cores` cores. Allowed only when the dataset config sets control.allow_run and has no problem; at most control.max_cores cores (default 1); one run at a time. Returns the run id for run_status.",
     "input_schema": {
       "properties": {
         "cores": {
