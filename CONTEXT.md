@@ -41,7 +41,7 @@ The user-supplied configuration of one dataset: raw VCF files, sample metadata t
 _Avoid_: settings, parameters file
 
 **Optional module**:
-An analysis or step that is off unless the dataset config enables it and supplies its inputs (inversion karyotyping, pong run alignment, selection annotation with its gene lists for the manual stage).
+An analysis or step that is off unless the dataset config enables it and supplies its inputs (inversion karyotyping, pong run alignment, selection annotation with its gene lists for the manual stage, phasing), or a layer started on its own beside the workflow (the MCP server through which Claude inspects and, when allowed, runs Moira).
 _Avoid_: plugin, add-on
 
 **AI report**:
@@ -55,6 +55,17 @@ _Avoid_: input data, 0_Data
 **Phased VCF**:
 An optional user-supplied file of statistically phased genotypes (usually variants only), read only by the haplotype-based analyses; masks, groups and every other analysis still come from the raw VCF.
 _Avoid_: haplotype file, phased data (unqualified)
+
+**Phasing**:
+The optional step in which Moira estimates haplotypes from the raw VCF itself, for the haplotype-based analyses only.
+_Avoid_: phasing the dataset (the other analyses never read haplotypes)
+
+**Phased stage**:
+The data stage holding the haplotypes Moira's phasing estimated; unlike the phased VCF, Moira derives it.
+_Avoid_: phased VCF (that name is kept for the user-supplied file)
+
+**Haplotype source**:
+Where the haplotype-based analyses take their haplotypes from, decided once per run: the phased VCF or the phased stage (never both), else the raw VCF when it is declared phased, else none (those analyses are skipped).
 
 **Validation**:
 Comparing a Moira rule's output with a reference result the user supplies, by class: A deterministic (numeric tolerance, failure is a bug until explained), B stochastic (statistical agreement, warning only), C intentional divergence (documented in the divergences register, never a failure).
