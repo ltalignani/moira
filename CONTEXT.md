@@ -61,7 +61,7 @@ The optional step in which Moira estimates haplotypes from the raw VCF itself, f
 _Avoid_: phasing the dataset (the other analyses never read haplotypes)
 
 **Phased stage**:
-The data stage holding the haplotypes Moira's phasing estimated; unlike the phased VCF, Moira derives it.
+The data stage holding the haplotypes Moira's phasing estimated from the biallelic SNPs of the raw VCF, every group sample phased together; calls missing in the raw VCF stay missing. Unlike the phased VCF, Moira derives it.
 _Avoid_: phased VCF (that name is kept for the user-supplied file)
 
 **Haplotype source**:
