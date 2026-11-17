@@ -12,8 +12,8 @@ import yaml
 from moira.tables import read_tsv
 
 BAYPASS = shutil.which(os.environ.get("MOIRA_BAYPASS", ""))
-needs_tools = pytest.mark.skipif(BAYPASS is None or shutil.which("snpEff") is None,
-                                 reason="needs MOIRA_BAYPASS and snpEff on the PATH")
+MISSING_TOOLS = BAYPASS is None or shutil.which("snpEff") is None
+needs_tools = pytest.mark.skipif(MISSING_TOOLS, reason="needs MOIRA_BAYPASS and snpEff on the PATH")
 GROUPS = ("popA", "popB", "popC")
 CONTRASTS = ("popA_vs_popB", "popA_vs_popC", "popB_vs_popC")
 CHROMS = ("chr1", "chr2", "chr3")
@@ -68,7 +68,7 @@ def read_list(path: Path) -> list[str]:
 
 @pytest.fixture(scope="module")
 def full(run_snakemake, synthetic, tmp_path_factory):
-    if BAYPASS is None or shutil.which("snpEff") is None:
+    if MISSING_TOOLS:
         pytest.skip("needs MOIRA_BAYPASS and snpEff on the PATH")
     cfg, path = make_cfg(tmp_path_factory.mktemp("annot"), synthetic,
                          ["h12", "xpehh", "baypass", "selection_annotation"])
@@ -92,6 +92,8 @@ def test_thresholds_are_the_pooled_percentiles_of_the_scans(full):
         assert int(r["n_values"]) == len(values) and float(r["percentile"]) == PCT
         assert int(r["n_outliers"]) == sum(v >= float(r["threshold"]) for v in values)
     assert report["h12"]["scope"] == "pooled over groups" and report["c2"]["scope"] == "pooled over contrasts"
+    assert report["xpehh"]["peak_spacing"] == "200000"  # applied to xpehh_peaks.tsv
+    assert all(report[s]["peak_spacing"] == "" for s in ("h12", "xtxst", "c2"))
 
 
 @needs_tools

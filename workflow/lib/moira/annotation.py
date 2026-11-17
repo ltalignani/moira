@@ -15,9 +15,13 @@ Nearest genes: `snpEff closest` on a database built from input.annotation (GFF3)
 and input.reference; every gene at the minimal distance is kept (one table row
 per gene), a leading "gene:" is removed from the identifiers.
 Gene lists (one identifier per line, no header): per group H12; per contrast
-A_vs_B H12 (outliers of A or B), XP-EHH, BayPass (C2) and their three-way
-intersection when the three methods ran; BayPass XtXst; the union of every
-outlier gene; the background (every gene of the GFF3).
+A_vs_B of XP-EHH or BayPass, H12 (outliers of A or B, when both groups have
+H12), XP-EHH, BayPass (C2) and their three-way intersection when the three
+methods ran on it; BayPass XtXst; the union of every outlier gene; the
+background (every gene of the GFF3).
+The thresholds report gives per statistic the percentile, the threshold, the
+numbers of values and outliers, the peak spacing (XP-EHH) and why a statistic
+has no value (its analysis did not run).
 """
 from __future__ import annotations
 
@@ -29,6 +33,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from typing import NamedTuple
 
 import numpy as np
 
@@ -36,19 +41,30 @@ from . import params
 from .groups import contrast_groups
 from .tables import read_tsv, write_tsv
 
-STATISTICS = ("h12", "xpehh", "xtxst", "c2")
+
+class Statistic(NamedTuple):
+    scope_column: str | None  # group or contrast column of its tables; None: one genome-wide set
+    value_column: str
+    absolute: bool  # ranked on |value|
+    pooled: str  # what its threshold is pooled over
+    analysis: str  # the analysis producing it
+    table: str  # name of its annotated outlier table
+    windows: bool  # outliers are windows (start, end) rather than SNPs (pos)
+
+
+STATS = {
+    "h12": Statistic("group", "h12", False, "pooled over groups", "h12", "h12_outliers", True),
+    "xpehh": Statistic("contrast", "xpehh", True, "pooled over contrasts", "xpehh", "xpehh_outliers", False),
+    "xtxst": Statistic(None, "XtXst", False, "genome-wide", "baypass", "xtxst_outliers", False),
+    "c2": Statistic("contrast", "C2", True, "pooled over contrasts", "baypass", "c2_outliers", False),
+}
+STATISTICS = tuple(STATS)
+TABLE_NAMES = [*(st.table for st in STATS.values()), "xpehh_peaks"]
 DEFAULTS = {"percentiles": dict.fromkeys(STATISTICS, 99), "peak_spacing": 200_000}
 ANALYSIS = params.Analysis("selection_annotation", DEFAULTS)
 METHODS = ("h12", "xpehh", "baypass")  # analyses whose outliers are annotated
-
-# statistic: (scope column or None, value column, rank on |value|, scope of the pooled threshold, analysis)
-SPEC = {
-    "h12": ("group", "h12", False, "pooled over groups", "h12"),
-    "xpehh": ("contrast", "xpehh", True, "pooled over contrasts", "xpehh"),
-    "xtxst": (None, "XtXst", False, "genome-wide", "baypass"),
-    "c2": ("contrast", "C2", True, "pooled over contrasts", "baypass"),
-}
-THRESHOLD_COLUMNS = ["statistic", "scope", "percentile", "threshold", "n_values", "n_outliers", "note"]
+THRESHOLD_COLUMNS = ["statistic", "scope", "percentile", "threshold", "n_values", "n_outliers", "peak_spacing",
+                     "note"]
 OUTLIER_COLUMNS = ["id", "statistic", "scope", "chrom", "start", "end", "value", "peak"]
 GENOME = "moira"  # name of the snpEff database
 SCOPE_ALL = "all"
@@ -81,9 +97,10 @@ def outliers(statistic: str, tables: dict[str, list[dict]], pct: float) -> tuple
     """Pooled threshold of `statistic` over `tables` ({scope: rows}) and its
     outliers ({statistic, scope, chrom, start, end, value}) in input order.
     Rows with an empty value are left out."""
-    _, col, absolute, pooled, _ = SPEC[statistic]
+    st = STATS[statistic]
+    col = st.value_column
     entries = [(scope, r, float(r[col])) for scope, rows in tables.items() for r in rows if r[col] != ""]
-    ranks = np.array([abs(v) if absolute else v for _, _, v in entries], dtype=float)
+    ranks = np.array([abs(v) if st.absolute else v for _, _, v in entries], dtype=float)
     threshold = float(np.percentile(ranks, pct)) if len(ranks) else None
     out = []
     if threshold is not None:
@@ -92,8 +109,8 @@ def outliers(statistic: str, tables: dict[str, list[dict]], pct: float) -> tuple
                 start, end = _span(r)
                 out.append({"statistic": statistic, "scope": scope, "chrom": r["chrom"], "start": start,
                             "end": end, "value": v})
-    report = {"statistic": statistic, "scope": pooled, "percentile": pct, "threshold": threshold,
-              "n_values": len(ranks), "n_outliers": len(out), "note": ""}
+    report = {"statistic": statistic, "scope": st.pooled, "percentile": pct, "threshold": threshold,
+              "n_values": len(ranks), "n_outliers": len(out), "peak_spacing": None, "note": ""}
     return report, out
 
 
@@ -225,7 +242,7 @@ def gene_lists(genes: dict[tuple, set], h12_groups: list[str], xpehh_contrasts: 
 
 # ---- CLI ------------------------------------------------------------------------
 def _scoped(statistic: str, paths: list[Path]) -> dict[str, list[dict]]:
-    scope_col = SPEC[statistic][0]
+    scope_col = STATS[statistic].scope_column
     tables: dict[str, list[dict]] = {}
     for p in paths:
         for r in read_tsv(p):
@@ -242,9 +259,12 @@ def cmd_outliers(a) -> None:
     for stat in STATISTICS:
         report, out = outliers(stat, _scoped(stat, inputs[stat]), pct[stat])
         if not inputs[stat]:
-            report["note"] = f"analysis {SPEC[stat][4]} did not run"
+            report["note"] = f"analysis {STATS[stat].analysis} did not run"
+        peak_keys = set()
+        if stat == "xpehh":
+            report["peak_spacing"] = spacing
+            peak_keys = {(o["scope"], o["chrom"], o["start"]) for o in peaks(out, spacing)}
         reports.append(report)
-        peak_keys = {(o["scope"], o["chrom"], o["start"]) for o in peaks(out, spacing)} if stat == "xpehh" else set()
         rows += [{**o, "peak": (o["scope"], o["chrom"], o["start"]) in peak_keys if stat == "xpehh" else ""}
                  for o in out]
         print(f"{stat}: threshold {report['threshold']} (percentile {pct[stat]}, {report['scope']}), "
@@ -256,31 +276,25 @@ def cmd_outliers(a) -> None:
     Path(a.bed).write_text("".join(f"{r['chrom']}\t{r['start'] - 1}\t{r['end']}\t{r['id']}\n" for r in rows))
 
 
-# per statistic: annotated table name, scope column name, value column name, position columns
-TABLES = {
-    "h12": ("h12_outliers", "group", "h12", ("start", "end")),
-    "xpehh": ("xpehh_outliers", "contrast", "xpehh", ("pos",)),
-    "xtxst": ("xtxst_outliers", None, "XtXst", ("pos",)),
-    "c2": ("c2_outliers", "contrast", "C2", ("pos",)),
-}
-TABLE_NAMES = [*(t[0] for t in TABLES.values()), "xpehh_peaks"]
+NO_GENE = (None, [])  # closest result of an outlier without any gene
 
 
 def _annotated(stat: str, rows: list[dict], closest: dict) -> list[dict]:
-    _, scope_col, value_col, pos_cols = TABLES[stat]
+    st = STATS[stat]
     out = []
     for r in rows:
-        distance, genes = closest.get(int(r["id"]), (None, []))
-        base = {**({scope_col: r["scope"]} if scope_col else {}), "chrom": r["chrom"],
-                **({"pos": r["start"]} if pos_cols == ("pos",) else {"start": r["start"], "end": r["end"]}),
-                value_col: r["value"], "distance": distance}
+        distance, genes = closest.get(int(r["id"]), NO_GENE)
+        base = {**({st.scope_column: r["scope"]} if st.scope_column else {}), "chrom": r["chrom"],
+                **({"start": r["start"], "end": r["end"]} if st.windows else {"pos": r["start"]}),
+                st.value_column: r["value"], "distance": distance}
         out += [{**base, "gene": g} for g in genes] or [{**base, "gene": "", "distance": None}]
     return out
 
 
 def _columns(stat: str) -> list[str]:
-    _, scope_col, value_col, pos_cols = TABLES[stat]
-    return [*([scope_col] if scope_col else []), "chrom", *pos_cols, value_col, "gene", "distance"]
+    st = STATS[stat]
+    return [*([st.scope_column] if st.scope_column else []), "chrom", *(("start", "end") if st.windows else ("pos",)),
+            st.value_column, "gene", "distance"]
 
 
 def cmd_annotate(a) -> None:
@@ -289,15 +303,14 @@ def cmd_annotate(a) -> None:
         closest = parse_closest(fh)
     outdir, listdir = Path(a.outdir), Path(a.listdir)
     genes: dict[tuple, set] = {}
-    for stat, (name, *_rest) in TABLES.items():
+    for stat, st in STATS.items():
         mine = [r for r in rows if r["statistic"] == stat]
-        annotated = _annotated(stat, mine, closest)
-        write_tsv(outdir / f"{name}.tsv", _columns(stat), annotated)
+        write_tsv(outdir / f"{st.table}.tsv", _columns(stat), _annotated(stat, mine, closest))
         if stat == "xpehh":
             write_tsv(outdir / "xpehh_peaks.tsv", _columns(stat),
                       _annotated(stat, [r for r in mine if r["peak"] == "True"], closest))
         for r in mine:
-            genes.setdefault((stat, r["scope"]), set()).update(closest.get(int(r["id"]), (None, []))[1])
+            genes.setdefault((stat, r["scope"]), set()).update(closest.get(int(r["id"]), NO_GENE)[1])
     lists = gene_lists(genes, a.h12_groups, a.xpehh_contrasts, a.baypass_contrasts, gff_genes(a.annotation))
     listdir.mkdir(parents=True, exist_ok=True)
     for name, members in lists.items():
