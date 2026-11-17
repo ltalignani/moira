@@ -8,7 +8,8 @@ input:
   # phased_vcf:         # optional statistically phased genotypes (SHAPEIT, Beagle; variants only is fine),
   #   files: [/path/to/phased.chr1.bcf, /path/to/phased.chr2.vcf.gz]   # indexed; each chromosome in one file at most
   # read only by the haplotype-based analyses (h12, xpehh); masks, groups and every other analysis use the raw VCF.
-  # Haplotype source: the phased VCF if given, else the raw VCF if `phased: true`, else those analyses are skipped.
+  # Haplotype source: the phased VCF or Moira's phased stage (optional module phasing; never both, the config
+  # is refused), else the raw VCF if `phased: true`, else those analyses are skipped.
   # Used only at the raw VCF's biallelic PASS SNPs with the same REF and ALT (other sites counted, not used);
   # vcf.rename applies to it; group samples or chromosomes it lacks are left out of those analyses with a warning;
   # unphased calls ('/') stop the input check, or past its scan are set missing (counted at the kept sites).
@@ -26,6 +27,8 @@ species:            # no defaults: set what the enabled analyses need
 analyses: []        # e.g. [pca, localpca, fst, gone2]; optional module pong (with admixture) aligns
                     # the ADMIXTURE runs across K with pong (own conda env), see README; optional
                     # module selection_annotation (needs input.annotation and h12, xpehh or baypass)
+                    # optional module phasing (needs tools.shapeit5 and species.recombination_rate;
+                    # runs only with h12 or xpehh) phases every group sample with SHAPEIT5
 # params:           # per-analysis parameters; the values shown are the defaults
 #                   # every analysis accepts use_mask: false (no callable mask; for analyses
 #                   # reading a filter profile of the same name, the profile's mask is off)
@@ -163,6 +166,15 @@ analyses: []        # e.g. [pca, localpca, fst, gone2]; optional module pong (wi
 #     use_mask: true        # on the global callable mask
 #     chromosomes: []       # default: all autosomes
 #     region_set: null
+#   phasing:              # SHAPEIT5 phase_common, every group sample together (at least 50, else the config
+#                         # is refused), one whole-chromosome run per chromosome on the unmasked biallelic
+#                         # PASS SNPs; map: linear, from the constant species.recombination_rate; calls
+#                         # missing in the raw VCF stay missing (.|.); seeds derived from `seed` and the
+#                         # chromosome name. Results: the phased stage read by h12 and xpehh.
+#     threads: 1            # per run; more than 1 makes the phased stage non-reproducible for a given seed
+#     ne: 15000             # --hmm-ne, SHAPEIT5's default (human); no rule fixes it for another species:
+#                         # judge its effect on the haplotype-based results before relying on a change
+#     pbwt_mac: 5           # --pbwt-mac, SHAPEIT5's default
 #   selection_annotation: # outliers, nearest genes (snpEff closest, database built from input.annotation)
 #                         # and gene lists (results/<dataset>/selection/gene_lists, one ID per line, no header)
 #     percentiles:          # outlier threshold per statistic, a value at or above it is an outlier

@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""Stand-in for SHAPEIT5 phase_common in tests (no build on the test machine).
+
+Same command line and contract as phase_common 5.1.2, as read from its source:
+  phase_common --input IN --region CHROM --output OUT [--map GMAP] [--seed N]
+               [--thread N] [--hmm-ne N] [--pbwt-mac N] [--log FILE]
+--help (or no argument) prints the "[SHAPEIT5]" banner and exits 0; an unknown
+option also exits 0, with "Error parsing command line arguments" on stderr.
+It refuses fewer than 50 samples, an unindexed input (bcftools -r), a biallelic
+record without AC or AN, and a map that is not `pos chr cM` with non-decreasing
+positions and cM. Multiallelic records are dropped. The output holds GT only:
+heterozygous calls get a phase drawn from the seed, missing calls are imputed
+as 0|0. FAKE_SHAPEIT5_DROP_LAST=1 drops the last site (a lost site).
+"""
+import os
+import random
+import subprocess
+import sys
+
+BANNER = "[SHAPEIT5] Phase common (jointly phasing multiple common markers)\n  * Version       : 5.1.2 / fake"
+KNOWN = {"--input", "--region", "--output", "--map", "--seed", "--thread", "--hmm-ne", "--pbwt-mac", "--log"}
+
+
+def fail(msg):
+    print(f"ERROR: {msg}", file=sys.stderr)
+    sys.exit(1)
+
+
+args = sys.argv[1:]
+if not args or "--help" in args:
+    print(BANNER)
+    print("Basic options:\n  --help\n  --seed arg (=15052011)\n  -T [ --thread ] arg (=1)")
+    sys.exit(0)
+opts = {}
+for i in range(0, len(args), 2):
+    if args[i] not in KNOWN or i + 1 >= len(args):
+        print("Error parsing command line arguments", file=sys.stderr)
+        sys.exit(0)
+    opts[args[i]] = args[i + 1]
+for req in ("--input", "--region", "--output"):
+    if req not in opts:
+        fail(f"You must specify {req}")
+print(BANNER)
+
+if "--map" in opts:
+    with open(opts["--map"]) as fh:
+        lines = fh.read().splitlines()
+    last = (-1, -1.0)
+    for line in lines[1:]:
+        f = line.split()
+        if len(f) != 3:
+            fail("Wrong number of columns in the genetic map file")
+        cur = (int(f[0]), float(f[2]))
+        if cur[0] < last[0] or cur[1] < last[1]:
+            fail("Wrong order in your genetic map file")
+        last = cur
+
+view = subprocess.run(["bcftools", "view", "-r", opts["--region"], "-Ov", opts["--input"]],
+                      capture_output=True, text=True)
+if view.returncode:
+    fail(f"cannot read {opts['--input']}: {view.stderr.strip()}")
+rng = random.Random(int(opts.get("--seed", 15052011)))
+header, records, names = [], [], []
+for line in view.stdout.splitlines():
+    if line.startswith("##"):
+        if line.startswith(("##fileformat", "##contig")):
+            header.append(line)
+        continue
+    f = line.split("\t")
+    if line.startswith("#CHROM"):
+        names = f[9:]
+        if len(names) < 50:
+            fail("Less than 50 samples is not enough to get reliable phasing, consider using a reference panel")
+        continue
+    if "," in f[4]:
+        continue  # multi-allelic: not read
+    info = dict(kv.split("=", 1) if "=" in kv else (kv, "") for kv in f[7].split(";"))
+    if "AC" not in info:
+        fail("AC field is needed in file")
+    if "AN" not in info:
+        fail("AN field is needed in file")
+    calls = []
+    for call in f[9:]:
+        gt = call.split(":")[0].replace("|", "/")
+        a = gt.split("/")
+        if "." in a or len(a) != 2:
+            calls.append("0|0")
+        elif a[0] != a[1] and rng.random() < 0.5:
+            calls.append(f"{a[1]}|{a[0]}")
+        else:
+            calls.append(f"{a[0]}|{a[1]}")
+    records.append("\t".join([*f[:5], ".", "PASS", ".", "GT", *calls]))
+if os.environ.get("FAKE_SHAPEIT5_DROP_LAST") == "1" and records:
+    records.pop()
+header += ['##FILTER=<ID=PASS,Description="All filters passed">',
+           '##FORMAT=<ID=GT,Number=1,Type=String,Description="Phased genotypes">',
+           "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\t" + "\t".join(names)]
+out = opts["--output"]
+fmt = "-Ob" if out.endswith(".bcf") else "-Oz"
+subprocess.run(["bcftools", "view", fmt, "-o", out], input="\n".join(header + records) + "\n", text=True, check=True)
+if "--log" in opts:
+    with open(opts["--log"], "w") as fh:
+        fh.write(BANNER + "\n" + " ".join(sys.argv[1:]) + "\n")

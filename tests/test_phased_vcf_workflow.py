@@ -281,7 +281,7 @@ def test_the_phased_vcf_takes_precedence_over_a_raw_vcf_declared_phased(run_snak
     _, path = make_cfg(tmp_path, synthetic, derived, raw=synthetic["vcf"], raw_phased=True)
     res = run_snakemake(path, "-n")
     assert res.returncode == 0, res.stdout + res.stderr
-    assert "stage_phased" in res.stdout
+    assert "stage_phased_vcf" in res.stdout
 
 
 def _phased_variant(derived, d: Path, edit) -> list[Path]:

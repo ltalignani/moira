@@ -1,9 +1,11 @@
 """Haplotype source of the haplotype-based analyses (H12, XP-EHH, any analysis
 declaring `needs_haplotypes` in moira.analyses) and the phased VCF.
 
-Source, decided once at workflow start: the phased VCF (input.phased_vcf) when
-given, else the raw VCF when declared phased (input.vcf.phased), else none (the
-analyses are skipped). Phased haplotypes are used only at the biallelic PASS SNPs
+Source, decided once at workflow start: the phased stage (Moira's phasing, the
+optional module `phasing`) or the phased VCF (input.phased_vcf), never both (the
+config is refused), else the raw VCF when declared phased (input.vcf.phased),
+else none (the analyses are skipped). Phasing runs only for an enabled
+haplotype-based analysis. Phased haplotypes are used only at the biallelic PASS SNPs
 of the raw VCF with identical REF and ALT (`reconcile`).
 
 The samples and chromosomes of the phased VCF are read at workflow start in pure
@@ -31,7 +33,9 @@ def needs_haplotypes(analysis: str) -> bool:
 
 
 def source(cfg: dict) -> str | None:
-    """"phased_vcf", "raw" or None."""
+    """"phased_stage", "phased_vcf", "raw" or None."""
+    if "phasing" in cfg["analyses"] and any(needs_haplotypes(a) for a in cfg["analyses"]):
+        return "phased_stage"
     if (cfg["input"].get("phased_vcf") or {}).get("files"):
         return "phased_vcf"
     return "raw" if cfg["input"]["vcf"].get("phased") else None

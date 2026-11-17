@@ -6,5 +6,9 @@ tools:
   # update so parallel jobs do not each precompile the package.
   admixture: /path/to/admixture
   baypass: /path/to/g_baypass   # BayPass 3.1 (forge.inrae.fr/mathieu.gautier/baypass_public), `make`
+  # SHAPEIT5 phase_common (phasing): source build of github.com/ltalignani/shapeit pinned to a commit
+  # (no release yet; on Apple Silicon branch apple-silicon-port, e.g. `git checkout dce5c198392c`),
+  # `make macos` in phase_common/ (not at the repo root), binary in phase_common/bin/
+  shapeit5: /path/to/shapeit/phase_common/bin/phase_common
   # seconds allowed for each binary to respond at config check (default 10)
   # check_timeout_s: 60

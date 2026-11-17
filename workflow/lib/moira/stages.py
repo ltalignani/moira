@@ -7,11 +7,12 @@ Stage chain (per chromosome, in the scratch directory):
    -> profile/<name>: global mask, MAF and missingness filters, LD pruning
       and its formats (bcf, vcf.gz, zarr, plink)
    -> group/<group>/<masked|unmasked>/<biallelic|multiallelic>: per-group subsets
-Phased VCF (input.phased_vcf, read only by the haplotype-based analyses):
-  phased (samples renamed and kept as for the raw VCF, reconciled with the raw
-  biallelic stage, unphased calls set missing)
-   -> phased/group/<group>/<masked|unmasked>: per-group subsets (H12)
-   -> phased/profile/<name>: a filter profile and its vcf.gz, zarr (XP-EHH)
+Haplotype stages, read only by the haplotype-based analyses, from one source:
+  phased_vcf (input.phased_vcf: samples renamed and kept as for the raw VCF,
+  reconciled with the raw biallelic stage, unphased calls set missing), or
+  phased (Moira's phased stage, moira.phasing: the raw biallelic stage phased)
+   -> <source>/group/<group>/<masked|unmasked>: per-group subsets (H12)
+   -> <source>/profile/<name>: a filter profile and its vcf.gz, zarr (XP-EHH)
 """
 from __future__ import annotations
 

@@ -338,8 +338,13 @@ rule stage_group:
 # ---- haplotype source and phased VCF stages -----------------------------------
 HAPLOTYPE_SOURCE = moira_haplotypes.source(config)
 FROM_PHASED_VCF = HAPLOTYPE_SOURCE == "phased_vcf"  # haplotypes read from the phased VCF's stages
+FROM_PHASED_STAGE = HAPLOTYPE_SOURCE == "phased_stage"  # haplotypes estimated by Moira's phasing
+FROM_PHASED = FROM_PHASED_VCF or FROM_PHASED_STAGE  # haplotypes read from PHASED_STAGES
 PHASED = None  # what the phased VCF holds, read at workflow start
-PHASED_STAGES = STAGES / "phased"
+PHASED_VCF_STAGES = STAGES / "phased_vcf"  # the phased VCF reconciled with the raw biallelic stage
+PHASED_STAGE_DIR = STAGES / "phased"  # Moira's phased stage (rules/phasing.smk)
+# root of the haplotype stages the analyses read (group subsets, profiles, zarr)
+PHASED_STAGES = PHASED_STAGE_DIR if FROM_PHASED_STAGE else PHASED_VCF_STAGES
 RECONCILIATION = RESULTS / "prep" / "phased_vcf" / "reconciliation.tsv"
 RECONCILED_CHROMS = set()  # chromosomes some haplotype-based analysis reads from the phased VCF
 
@@ -372,8 +377,12 @@ def haplotype_inputs(name, chroms):
         return HaplotypeInputs([], [], ["skipped: no phased VCF and the raw VCF is not declared phased"], [])
     if not FROM_PHASED_VCF:
         policy = moira_groups.group_policy(name, GROUPS, min_size)
-        return HaplotypeInputs([g for g in GROUPS if policy[g] != "skip"], chroms,
-                               ["haplotypes: raw VCF (declared phased)"], [])
+        note = "haplotypes: raw VCF (declared phased)"
+        if FROM_PHASED_STAGE:
+            note = "haplotypes: phased stage (Moira's phasing)" + (
+                " (the raw VCF, declared phased, is not used for haplotypes)" if config["input"]["vcf"]["phased"]
+                else "")
+        return HaplotypeInputs([g for g in GROUPS if policy[g] != "skip"], chroms, [note], [])
     present = PHASED["groups"]
     policy = moira_groups.group_policy(name, present, min_size)
     for g in GROUPS:
@@ -392,23 +401,25 @@ def haplotype_inputs(name, chroms):
 
 
 def h12_bcf(group, chrom, masked):
-    """The group's phased haplotypes for H12: the phased VCF's or the raw VCF's group stage."""
+    """The group's phased haplotypes for H12: the group stage of the phased VCF, of
+    the phased stage or of the raw VCF."""
     masking = "masked" if masked else "unmasked"
-    if FROM_PHASED_VCF:
+    if FROM_PHASED:
         return PHASED_STAGES / "group" / group / masking / f"{chrom}.bcf"
     return STAGES / "group" / group / masking / "biallelic" / f"{chrom}.bcf"
 
 
 def haplotype_zarr(profile, chrom):
-    """A filter profile's zarr of phased haplotypes: from the phased VCF or the raw VCF."""
-    if FROM_PHASED_VCF:
+    """A filter profile's zarr of phased haplotypes: from the phased VCF, the phased
+    stage or the raw VCF."""
+    if FROM_PHASED:
         return PHASED_STAGES / "profile" / profile / f"{chrom}.zarr"
     return STAGES / "profile" / profile / f"{chrom}.zarr"
 
 
 def reconciliation_counts(chrom):
-    """The phased stage's table of sites kept and left out on a chromosome."""
-    return PHASED_STAGES / f"{chrom}.counts.tsv"
+    """The phased VCF stage's table of sites kept and left out on a chromosome."""
+    return PHASED_VCF_STAGES / f"{chrom}.counts.tsv"
 
 
 def reconciliation_input(chrom):
@@ -422,27 +433,27 @@ def reconciliation_option(chrom):
     return " ".join(f"--reconciliation {shlex.quote(str(p))}" for p in reconciliation_input(chrom))
 
 
-rule stage_phased:
+rule stage_phased_vcf:
     input:
         phased=PHASED_FILES,
         raw=STAGES / "biallelic" / "{chrom}.bcf",
         samples=CHECK_DIR / "samples.tsv",
     output:
-        multiext(str(PHASED_STAGES / "{chrom}"), ".bcf", ".bcf.csi"),
+        multiext(str(PHASED_VCF_STAGES / "{chrom}"), ".bcf", ".bcf.csi"),
         counts=reconciliation_counts("{chrom}"),
     params:
         cfg=cfg_json("input"),
         script=STAGE_SCRIPT,
-        bcf=lambda wc: PHASED_STAGES / f"{wc.chrom}.bcf",
+        bcf=lambda wc: PHASED_VCF_STAGES / f"{wc.chrom}.bcf",
     log:
-        RESULTS / "logs" / "stage_phased.{chrom}.log",
+        RESULTS / "logs" / "stage_phased_vcf.{chrom}.log",
     conda:
         "../envs/cli-genomics.yaml"
     threads: 4
     resources:
         mem_mb=attempt_mem(2000),
     benchmark:
-        RESULTS / "benchmarks" / "stage_phased.{chrom}.tsv"
+        RESULTS / "benchmarks" / "stage_phased_vcf.{chrom}.tsv"
     shell:
         "python {params.script:q} phased --config-json {params.cfg:q} --chrom {wildcards.chrom} "
         "--samples {input.samples:q} --raw {input.raw:q} --out {params.bcf:q} --counts {output.counts:q} "

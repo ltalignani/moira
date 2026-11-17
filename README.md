@@ -25,6 +25,10 @@ A statistically phased VCF made outside Moira (variants only, one file per
 chromosome is fine) can be given as `input.phased_vcf`: only the haplotype-based
 analyses (H12, XP-EHH) read it, at the raw VCF's biallelic PASS SNPs with the
 same alleles; everything else still comes from the raw VCF.
+Moira can instead phase the raw VCF itself with SHAPEIT5 phase_common (optional
+module `phasing`, binary in `tools.shapeit5`, at least 50 samples): every group
+sample together, one run per chromosome, giving the phased stage those analyses
+read. The two are refused together.
 `species.mutation_rate` is per site per generation (never per year), shared by
 GONE2 and Stairway Plot 2; a value outside 1e-10 to 1e-7 draws a warning.
 
@@ -100,6 +104,15 @@ needs chromosomes of at least 20 cM), name it in `MOIRA_GONE2`:
 
 ```
 MOIRA_GONE2=/path/to/gone2 pytest tests/test_gone2_real.py
+```
+
+The phasing tests use a stand-in for SHAPEIT5 phase_common
+(`tests/bin/fake_shapeit5`, random phase). To also check the real binary (switch
+error against the simulated haplotypes, and that one thread with the same seed
+reproduces the phased stage), name it in `MOIRA_SHAPEIT5`:
+
+```
+MOIRA_SHAPEIT5=/path/to/shapeit/phase_common/bin/phase_common pytest tests/test_phasing_real.py
 ```
 
 Each GONE2 run (and each bootstrap replicate) is its own job using

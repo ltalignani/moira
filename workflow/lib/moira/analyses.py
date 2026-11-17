@@ -14,9 +14,16 @@ no result) or "warn" (run, with a warning). Absent = no minimum.
 category).
 `standalone`: not part of the workflow (started on its own, e.g. the MCP server);
 enabling it in `analyses` has no effect on a run.
+`category`: an analysis category (CATEGORIES), or PREPARATION for an optional
+module that produces a data stage rather than a result (phasing; no section of
+its own in the analysis categories).
 `needs_haplotypes`: the analysis reads phased haplotypes (moira.haplotypes picks
-their source: the phased VCF, else the raw VCF declared phased, else skipped).
+their source: the phased VCF or the phased stage, else the raw VCF declared
+phased, else skipped).
 """
+
+# Preparation steps listed in `analyses` that produce a data stage, not a result.
+PREPARATION = "preparation"
 
 # Analysis categories (CONTEXT.md), in report order; "ai" and "control" are optional layers.
 CATEGORIES: dict[str, str] = {"structure": "Structure", "diversity": "Diversity", "demography": "Demography",
@@ -25,7 +32,7 @@ CATEGORIES: dict[str, str] = {"structure": "Structure", "diversity": "Diversity"
 # Analyses that have rules in the workflow so far; enabling any other (bar a
 # standalone one) only warns.
 IMPLEMENTED: set[str] = {"pca", "localpca", "admixture", "pi_theta_tajima", "fst", "doubletons", "roh", "ld_decay", "pong", "gone2", "stairway_plot", "panmixia", "h12", "xpehh", "windowed_fst_dxy", "baypass",
-                        "selection_annotation"}
+                        "selection_annotation", "phasing"}
 
 ANALYSES: dict[str, dict] = {
     # structure
@@ -53,10 +60,18 @@ ANALYSES: dict[str, dict] = {
     "baypass": {"category": "selection", "mask_scope": "global", "small_groups": "skip", "tools": ["baypass"]},
     "selection_annotation": {"category": "selection", "needs": ["input.annotation"],
                              "requires_any_analyses": ["h12", "xpehh", "baypass"]},
+    # preparation
+    "phasing": {"category": PREPARATION, "species": ["recombination_rate"], "tools": ["shapeit5"],
+                "rule_prefix": "phasing"},
     # optional layers
     "ai_report": {"category": "ai", "needs": ["ai.provider"]},
     "mcp_server": {"category": "control", "standalone": True},
 }
+
+
+# Startup check of a tool, when answering at all is not enough: the arguments it is
+# started with and the text its output must contain (default: no argument, any answer).
+TOOL_CHECKS: dict[str, tuple[list[str], str]] = {"shapeit5": (["--help"], "[SHAPEIT5]")}
 
 
 def rule_prefix(analysis: str) -> str:

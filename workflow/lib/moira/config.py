@@ -11,7 +11,7 @@ from pathlib import Path
 import yaml
 from jsonschema import Draft7Validator
 
-from .analyses import ANALYSES
+from .analyses import ANALYSES, TOOL_CHECKS
 
 SCHEMA_PATH = Path(__file__).resolve().parents[2] / "schemas" / "config.schema.yaml"
 SECRET_KEY = re.compile(r"(api[_-]?key|secret|token|password)", re.IGNORECASE)
@@ -88,6 +88,12 @@ def problems(cfg: dict) -> list[str]:
                 out.append(f"analysis '{name}' requires species.{param}, which is not set")
         if name == "gone2" and isinstance(species.get("recombination_rate"), dict):
             out.append("analysis 'gone2' needs a constant species.recombination_rate, not a genetic map")
+        if name == "phasing" and (cfg["input"].get("phased_vcf") or {}).get("files"):
+            out.append("analysis 'phasing' and input.phased_vcf both give haplotypes: choose one "
+                       "(drop 'phasing' from analyses, or input.phased_vcf)")
+        if name == "phasing" and isinstance(species.get("recombination_rate"), dict):
+            out.append("analysis 'phasing' does not read a genetic map file yet: give a constant "
+                       "species.recombination_rate")
         for dotted in spec.get("needs", []):
             if _get(cfg, dotted) in (None, [], {}):
                 out.append(f"analysis '{name}' requires {dotted}, which is not set")
@@ -127,7 +133,9 @@ def mutation_rate_warning(cfg: dict) -> str | None:
 
 def check_tools(cfg: dict) -> list[str]:
     """Check that every external binary needed by an enabled analysis exists
-    and responds (started with no arguments, killed after check_timeout_s)."""
+    and responds (started with no arguments, killed after check_timeout_s); a
+    tool listed in TOOL_CHECKS is started with its arguments and its output must
+    contain its text (SHAPEIT5 exits 0 even on an unknown option)."""
     tools = cfg.get("tools") or {}
     timeout = tools.get("check_timeout_s", 10)
     needed = sorted({t for a in cfg["analyses"] for t in ANALYSES[a].get("tools", [])})
@@ -138,9 +146,14 @@ def check_tools(cfg: dict) -> list[str]:
             errors.append(f"tools.{tool}: binary not found at {path}")
             continue
         try:
+            args, expected = TOOL_CHECKS.get(tool, ([], None))
             with tempfile.TemporaryDirectory() as scratch:  # some binaries write a log where they start
-                subprocess.run([str(path)], capture_output=True, timeout=timeout, stdin=subprocess.DEVNULL,
-                               cwd=scratch, check=False)  # any exit status: the binary only has to respond
+                res = subprocess.run([str(path), *args], capture_output=True, timeout=timeout,
+                                     stdin=subprocess.DEVNULL, cwd=scratch, check=False, text=True,
+                                     errors="replace")  # any exit status: the binary only has to respond
+            if expected and expected not in res.stdout + res.stderr:
+                errors.append(f"tools.{tool}: binary at {path} does not print the {expected} banner "
+                              f"with {' '.join(args)}: not the expected program")
         except subprocess.TimeoutExpired:
             errors.append(f"tools.{tool}: binary at {path} did not respond within {timeout} s")
         except OSError as exc:

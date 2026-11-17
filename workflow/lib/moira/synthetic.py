@@ -29,7 +29,8 @@ def _seeds(seed: int, n: int) -> list[int]:
             for s in np.random.SeedSequence(seed).spawn(n)]
 
 
-def _simulate(length: int, seed_anc: int, seed_mut: int, recombination_rate: float):
+def _simulate(length: int, seed_anc: int, seed_mut: int, recombination_rate: float,
+              samples_per_pop: int = SAMPLES_PER_POP):
     import msprime
 
     demog = msprime.Demography()
@@ -38,15 +39,15 @@ def _simulate(length: int, seed_anc: int, seed_mut: int, recombination_rate: flo
     demog.add_population(name="anc", initial_size=10000)
     demog.add_population_split(time=6000, derived=list(POPS), ancestral="anc")
     ts = msprime.sim_ancestry(
-        samples={p: SAMPLES_PER_POP for p in POPS}, demography=demog, ploidy=2,
+        samples={p: samples_per_pop for p in POPS}, demography=demog, ploidy=2,
         sequence_length=length, recombination_rate=recombination_rate,
         random_seed=seed_anc)
     return msprime.sim_mutations(ts, rate=MUTATION_RATE, model=msprime.JC69(),
                                  random_seed=seed_mut)
 
 
-def _sample_names() -> list[str]:
-    return [f"S{i + 1:02d}" for i in range(len(POPS) * SAMPLES_PER_POP)]
+def _sample_names(samples_per_pop: int = SAMPLES_PER_POP) -> list[str]:
+    return [f"S{i + 1:02d}" for i in range(len(POPS) * samples_per_pop)]
 
 
 def _chrom_records(ts, chrom: str, length: int, rng: np.random.Generator,
@@ -95,12 +96,15 @@ def _bed_lines(chrom: str, flag: np.ndarray) -> list[str]:
 
 
 def generate(out: Path, seed: int = 1, chrom_length: int = 5_000_000,
-             recombination_rate: float = RECOMBINATION_RATE) -> dict[str, Path]:
+             recombination_rate: float = RECOMBINATION_RATE,
+             samples_per_pop: int = SAMPLES_PER_POP) -> dict[str, Path]:
     """`recombination_rate` (per base per generation) is simulated and written to
-    species.recombination_rate; GONE2 needs chromosomes of at least 20 cM."""
+    species.recombination_rate; GONE2 needs chromosomes of at least 20 cM.
+    `samples_per_pop`: diploid samples simulated in each of the three populations
+    (SHAPEIT5 needs at least 50 samples in all)."""
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
-    names = _sample_names()
+    names = _sample_names(samples_per_pop)
     n_samples = len(names)
     seeds = _seeds(seed, 2 * len(CHROMS))
 
@@ -116,7 +120,7 @@ def generate(out: Path, seed: int = 1, chrom_length: int = 5_000_000,
                   '##FORMAT=<ID=DP,Number=1,Type=Integer,Description="Read depth">\n')
         vcf.write("#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\t" + "\t".join(names) + "\n")
         for k, chrom in enumerate(CHROMS):
-            ts = _simulate(chrom_length, seeds[2 * k], seeds[2 * k + 1], recombination_rate)
+            ts = _simulate(chrom_length, seeds[2 * k], seeds[2 * k + 1], recombination_rate, samples_per_pop)
             ref_seq = np.zeros(chrom_length, dtype="int8")
             rng = np.random.default_rng(seeds[2 * k] + 17)
             bad = np.zeros(chrom_length, dtype=bool)
@@ -144,7 +148,7 @@ def generate(out: Path, seed: int = 1, chrom_length: int = 5_000_000,
     meta = out / "samples.meta.txt"
     with open(meta, "w") as fh:
         fh.write("code\tpopulation\tsex\n")
-        fh.writelines(f"{name}\t{POPS[i // SAMPLES_PER_POP]}\t{'F' if i % 2 else 'M'}\n" for i, name in enumerate(names))
+        fh.writelines(f"{name}\t{POPS[i // samples_per_pop]}\t{'F' if i % 2 else 'M'}\n" for i, name in enumerate(names))
 
     config = out / "dataset.yaml"
     config.write_text(yaml.safe_dump(_dataset_config(out, vcf_gz, fasta, meta, recombination_rate), sort_keys=False))

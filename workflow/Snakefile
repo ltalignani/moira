@@ -126,6 +126,7 @@ def enable_analysis(name, analysis_module):
     return True
 
 include: "rules/prep.smk"
+include: "rules/phasing.smk"
 include: "rules/figures.smk"
 include: "rules/structure.smk"
 include: "rules/diversity.smk"
