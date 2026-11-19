@@ -27,6 +27,8 @@ from .figures import read_colors
 from .inputcheck import read_fai
 from .tables import read_tsv
 
+AI_DRAFT = "ai_draft"  # kind of an optional source that is an AI draft (with its provenance file)
+
 LARGE_ROWS = 200  # tables above this many rows are previewed and linked
 PREVIEW_ROWS = 10
 MAX_IMAGE_WIDTH = 1600  # px; figures are saved at print resolution
@@ -63,6 +65,9 @@ input.filter { margin: 6px 0 2px; padding: 3px 6px; width: 260px; max-width: 100
           border: 1px solid var(--line); }
 .note { background: var(--panel); padding: 8px 10px; border-left: 3px solid var(--accent); }
 ul.warnings li { margin: 2px 0; }
+.ai-label { font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+pre.ai-draft { white-space: pre-wrap; font: inherit; background: var(--panel); padding: 10px 12px;
+               border-left: 3px solid var(--muted); }
 code { font-size: 12px; }
 """
 
@@ -302,6 +307,19 @@ def _analysis(page: Page, entry: dict, register: dict[str, str]) -> None:
     page.add("</section>")
 
 
+def _ai_draft(page: Page, src: dict) -> None:
+    """An AI draft: labelled AI-generated, its provenance, then its text as written
+    (escaped, never rendered as HTML)."""
+    draft_path = Path(src["table"])
+    prov_path = Path(src["provenance"]) if src.get("provenance") else None
+    prov = json.loads(prov_path.read_text()) if prov_path and prov_path.is_file() else {}
+    page.add('<p class="note"><span class="ai-label">AI-generated draft</span>: written by an AI model from '
+             "aggregated result tables only, not reviewed; check every statement against the results above. "
+             f'<a href="{esc(page.rel(draft_path))}">{esc(page.rel(draft_path))}</a></p>')
+    page.table(["provenance", "value"], [[k, _value(v)] for k, v in prov.items()], filterable=False)
+    page.add(f'<pre class="ai-draft">{esc(draft_path.read_text())}</pre>')
+
+
 def build(spec: dict, report_json: Path, colors_tsv: Path, envs: list[Path], out: Path) -> None:
     report = json.loads(report_json.read_text())
     colors = read_colors(colors_tsv)
@@ -326,7 +344,10 @@ def build(spec: dict, report_json: Path, colors_tsv: Path, envs: list[Path], out
     for src in spec["optional"]:
         if Path(src["table"]).is_file():
             page.add(f'<section id="{esc(src["id"])}"><h2>{esc(src["title"])}</h2>')
-            page.result_table(Path(src["table"]))
+            if src.get("kind") == AI_DRAFT:
+                _ai_draft(page, src)
+            else:
+                page.result_table(Path(src["table"]))
             page.add("</section>")
             nav.append((src["id"], src["title"]))
     warnings = list(dict.fromkeys([*report.get("warnings", []), *spec["warnings"]]))

@@ -39,14 +39,20 @@ def run_snakemake(repo):
     """Run the workflow; returns CompletedProcess (never raises)."""
     exe = snakemake_executable()
 
-    def _run(config, *extra: str, cwd: Path | None = None):
-        """config: one path or a list of paths (later files override earlier)."""
+    def _run(config, *extra: str, cwd: Path | None = None, env: dict | None = None):
+        """config: one path or a list of paths (later files override earlier);
+        env: variables set (value) or removed (None) for this run only."""
         configs = [config] if isinstance(config, (str, Path)) else list(config)
         cmd = [exe, "--snakefile", str(repo / "workflow" / "Snakefile"),
                "--configfile", *map(str, configs), "--cores", "2", *extra]
-        env = {**os.environ, "PATH": f"{Path(sys.executable).parent}{os.pathsep}{os.environ['PATH']}"}
+        run_env = {**os.environ, "PATH": f"{Path(sys.executable).parent}{os.pathsep}{os.environ['PATH']}"}
+        for k, v in (env or {}).items():
+            if v is None:
+                run_env.pop(k, None)
+            else:
+                run_env[k] = v
         return subprocess.run(cmd, cwd=cwd or Path(configs[0]).parent,
-                              capture_output=True, text=True, env=env, check=False)
+                              capture_output=True, text=True, env=run_env, check=False)
 
     return _run
 

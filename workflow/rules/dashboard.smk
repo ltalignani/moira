@@ -13,8 +13,10 @@ DASHBOARD_MASKS = any(_ANALYSES[a].get("mask_scope") and use_mask(config, a)
 DASHBOARD_ENVS = sorted((Path(workflow.basedir) / "envs").glob("*.yaml"))
 # Optional sources, shown when their file exists. They are never required; one
 # that exists when the workflow starts is an input, so the page is rebuilt when
-# it appears or changes. Later sources (benchmark summary, AI drafts) add theirs.
-DASHBOARD_OPTIONAL = [{"id": "validation", "title": "Validation report", "table": str(VAL_DIR / "report.tsv")}]
+# it appears or changes. The AI drafts (rules/ai.smk) are of kind AI_DRAFT, with their
+# provenance file; later sources (benchmark summary) add theirs.
+DASHBOARD_OPTIONAL = [{"id": "validation", "title": "Validation report", "table": str(VAL_DIR / "report.tsv")},
+                      *AI_DASHBOARD]
 
 
 def moira_commit():
@@ -61,7 +63,8 @@ rule dashboard:
         envs=DASHBOARD_ENVS,
         figures=[f for e in DASHBOARD for f in e["figures"]],
         tables=[t for e in DASHBOARD for t in e["tables"]],
-        optional=[s["table"] for s in DASHBOARD_OPTIONAL if Path(s["table"]).is_file()],
+        optional=[f for s in DASHBOARD_OPTIONAL if Path(s["table"]).is_file()
+                  for f in (s["table"], s.get("provenance")) if f],
     output:
         DASHBOARD_HTML,
     params:

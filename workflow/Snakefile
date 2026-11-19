@@ -133,6 +133,7 @@ include: "rules/diversity.smk"
 include: "rules/demography.smk"
 include: "rules/selection.smk"
 include: "rules/validation.smk"
+include: "rules/ai.smk"
 include: "rules/dashboard.smk"
 
 

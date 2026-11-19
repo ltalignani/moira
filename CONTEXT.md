@@ -53,7 +53,7 @@ An analysis or step that is off unless the dataset config enables it and supplie
 _Avoid_: plugin, add-on
 
 **AI report**:
-An optional, clearly labelled draft text produced from aggregated results by a configured AI provider; never an input to other analyses.
+An optional, clearly labelled draft text per analysis category, produced by a configured AI provider from aggregated result tables only (never sample identifiers, coordinates or individual metadata; group names as aliases unless allowed), with a provenance file; never an input to other analyses.
 _Avoid_: AI analysis, auto-interpretation
 
 **Raw VCF**:

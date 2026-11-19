@@ -206,6 +206,17 @@ analyses: []        # e.g. [pca, localpca, fst, gone2]; optional module pong (wi
 #       c2: 99              # BayPass |C2| pooled over contrasts
 #     peak_spacing: 200000  # XP-EHH peaks per contrast and chromosome at least this far apart (bp)
 seed: 42
+# ai:                # AI report (analyses: [..., ai_report]), see README; the key comes only from
+#                    # the environment: ANTHROPIC_API_KEY or ALBERT_API_KEY
+#   provider: anthropic  # or albert (OpenAI-compatible: set model and base_url)
+#   model: claude-sonnet-5-5  # default for anthropic; required for albert
+#   base_url: https://<albert-service>/v1  # albert: required (up to /v1); anthropic: a proxy, optional
+#   send_group_names: false  # false: group names are sent as group1, group2...
+#   max_calls: 4             # drafts per run at most (one per category, in report order)
+#   max_output_tokens: 2000  # length of each draft
+#   max_table_rows: 100      # longer tables are sent as a per-column summary
+#   dry_run: false           # true: write and print each request, send nothing
+#   regenerate: false        # true: ask again even when the same request was answered before
 # control:           # MCP server (workflow/scripts/moira_mcp.py), see README
 #   allow_run: false   # true lets the MCP client start runs (otherwise read-only)
 #   max_cores: 1       # cores a run started through the MCP server may use

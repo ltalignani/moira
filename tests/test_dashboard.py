@@ -140,18 +140,18 @@ def test_an_absent_optional_source_is_left_out(dash):
 
 
 def test_an_optional_source_that_appears_rebuilds_the_page(run_snakemake, synthetic, tmp_path):
-    """Also: warnings emitted anywhere while the workflow is read reach the page
-    (an enabled analysis without rules is warned about after every rule file)."""
+    """Also: warnings emitted while the workflow is read reach the page (ai_report
+    without a key is disabled with a warning)."""
     cfg, p = make_cfg(tmp_path, synthetic, analyses=["pca", "ai_report"], ai={"provider": "anthropic"})
-    assert run_snakemake(p).returncode == 0
+    assert run_snakemake(p, env={"ANTHROPIC_API_KEY": None}).returncode == 0
     page = results(cfg) / "dashboard.html"
     warnings = html.unescape(page.read_text().split('id="warnings"', 1)[1])
-    assert "analysis 'ai_report' is enabled but has no rule yet" in warnings
+    assert "ai_report: ANTHROPIC_API_KEY is not set; the AI report is disabled" in warnings
     assert "figures.formats has no png" in warnings
     report = results(cfg) / "validation" / "report.tsv"
     report.parent.mkdir(parents=True, exist_ok=True)
     report.write_text("analysis\tclass\tstatus\tmax_difference\tdetail\npca\tA\tpassed\t0.001\tok\n")
-    res = run_snakemake(p)  # no forced rerun: the new input triggers it
+    res = run_snakemake(p, env={"ANTHROPIC_API_KEY": None})  # no forced rerun: the new input triggers it
     assert res.returncode == 0, res.stdout + res.stderr
     assert 'id="validation"' in page.read_text()
 

@@ -19,11 +19,10 @@ from moira.mcp_server import Moira, build_server
 SNAPSHOT = Path(__file__).parent / "snapshots" / "mcp_tools.json"
 
 
-def make_cfg(tmp_path, dataset, control=None, analyses=("pca", "ai_report"), **extra):
+def make_cfg(tmp_path, dataset, control=None, analyses=("pca",), **extra):
     cfg = yaml.safe_load(dataset["config"].read_text())
     cfg["paths"] = {"results": str(tmp_path / "r"), "scratch": str(tmp_path / "s")}
     cfg["analyses"] = list(analyses)
-    cfg["ai"] = {"provider": "anthropic"}  # ai_report: enabled, no rule yet
     cfg["dashboard"] = False
     if control is not None:
         cfg["control"] = control
@@ -106,7 +105,6 @@ def test_list_analyses_gives_category_and_state(dataset):
     rows = {r["analysis"]: r for r in ok(call(server_for(path), ("list_analyses", {}))[0])["analyses"]}
     assert rows["pca"]["category"] == "structure" and rows["pca"]["enabled"]
     assert rows["pca"]["jobs_to_run"] == 2 and rows["pca"]["state"] == "2 jobs to run"
-    assert rows["ai_report"]["state"] == "no rules yet" and rows["ai_report"]["enabled"]
     assert rows["h12"]["state"] == "not enabled" and not rows["h12"]["enabled"]
     assert rows["mcp_server"]["state"] == "standalone"
 

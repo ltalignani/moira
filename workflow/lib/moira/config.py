@@ -15,6 +15,7 @@ from .analyses import ANALYSES, TOOL_CHECKS
 
 SCHEMA_PATH = Path(__file__).resolve().parents[2] / "schemas" / "config.schema.yaml"
 SECRET_KEY = re.compile(r"(api[_-]?key|secret|token|password)", re.IGNORECASE)
+NOT_SECRET_KEY = re.compile(r"^max_\w*tokens$")  # a count of tokens (ai.max_output_tokens)
 SECRET_VALUE = re.compile(r"^sk-[A-Za-z0-9_-]{8,}")
 
 
@@ -39,7 +40,7 @@ def _find_secrets(node, path=()) -> list[str]:
     found = []
     if isinstance(node, dict):
         for k, v in node.items():
-            if SECRET_KEY.search(str(k)):
+            if SECRET_KEY.search(str(k)) and not NOT_SECRET_KEY.match(str(k)):
                 found.append(_dotted((*path, k)))
             else:
                 found.extend(_find_secrets(v, (*path, k)))

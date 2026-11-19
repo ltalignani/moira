@@ -192,6 +192,9 @@ properties:
       send_group_names: {type: boolean, default: false}
       max_calls: {type: integer, minimum: 0}
       max_output_tokens: {type: integer, minimum: 1}
+      max_table_rows: {type: integer, minimum: 0}
+      dry_run: {type: boolean, default: false}
+      regenerate: {type: boolean, default: false}
   control:
     type: object
     additionalProperties: false

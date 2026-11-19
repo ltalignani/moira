@@ -56,6 +56,36 @@ the divergences register that concern it. It may hold sample identifiers: keep
 it local. `dashboard: false` turns it off. An analysis appears in it by
 declaring its section with `dashboard_entry(...)` next to its targets.
 
+## AI report
+
+The optional module `ai_report` asks an AI provider for a draft text per
+analysis category (structure, diversity, demography, selection), from aggregated
+tables only. Set `ai.provider` (`anthropic`, or `albert` with `ai.model` and
+`ai.base_url`, an OpenAI-compatible service) and put the key in the environment,
+`ANTHROPIC_API_KEY` or `ALBERT_API_KEY`, never in the config; it is sent over
+https only. Without a key the module is disabled with a warning and the rest of
+the run goes on.
+
+What is sent: the result tables the category's analyses show in the dashboard,
+minus any table holding a sample identifier (in a cell, a column name or its
+file name), coordinates or a column of the sample metadata table (other than the
+grouping column); tables longer than `ai.max_table_rows` are reduced to a
+per-column summary; parameters that name files or samples, and notes that name
+samples, are left out; group names become `group1`, `group2`... unless
+`ai.send_group_names: true`. The exact request is saved in
+`ai_report/<category>.request.json`, and `ai.dry_run: true` stops there: each
+request is written and printed, nothing is sent, no key is needed.
+
+Each draft (`ai_report/<category>.md`) is marked AI-generated and comes with
+`ai_report/<category>.provenance.json` (provider, model, prompt version, input
+hash, timestamp). It is never an input to an analysis; the dashboard shows it,
+labelled, with its provenance (from the next run when the page was built before
+it, like the validation report). A request already answered is answered again
+from a cache in the scratch directory, so a rerun calls the provider only when
+what would be sent changes; `ai.regenerate: true` asks again. `ai.max_calls`
+caps the drafts of a run (categories in report order), `ai.max_output_tokens`
+the length of each (a draft cut at that length fails rather than being kept).
+
 ## MCP server
 
 `workflow/scripts/moira_mcp.py` is an MCP server (stdio) through which Claude can
@@ -142,6 +172,15 @@ the pinned archive from a local copy of the Stairway Plot 2 repository, named in
 
 ```
 MOIRA_STAIRWAY=/path/to/stairway-plot-v2 pytest tests/test_stairway_workflow.py
+```
+
+The AI report tests answer through a local fake provider and never call a real
+API. One live test is excluded by default; it makes one small call with
+`MOIRA_AI_LIVE=1` and `ANTHROPIC_API_KEY` (or `ALBERT_API_KEY` with
+`MOIRA_ALBERT_MODEL` and `MOIRA_ALBERT_BASE_URL`):
+
+```
+MOIRA_AI_LIVE=1 pytest tests/test_ai_report_live.py
 ```
 
 Each Stairway Plot training call (input x number of breakpoints) is its own

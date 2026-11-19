@@ -30,11 +30,12 @@ PREPARATION = "preparation"
 # Analysis categories (CONTEXT.md), in report order; "ai" and "control" are optional layers.
 CATEGORIES: dict[str, str] = {"structure": "Structure", "diversity": "Diversity", "demography": "Demography",
                               "selection": "Selection", "ai": "AI report", "control": "Control"}
+OPTIONAL_LAYERS = ("ai", "control")  # categories of layers over the results, not of analyses of the data
 
 # Analyses that have rules in the workflow so far; enabling any other (bar a
 # standalone one) only warns.
 IMPLEMENTED: set[str] = {"pca", "localpca", "admixture", "pi_theta_tajima", "fst", "doubletons", "roh", "ld_decay", "pong", "gone2", "stairway_plot", "panmixia", "h12", "xpehh", "windowed_fst_dxy", "baypass",
-                        "selection_annotation", "phasing", "karyotyping"}
+                        "selection_annotation", "phasing", "karyotyping", "ai_report"}
 
 ANALYSES: dict[str, dict] = {
     # structure
