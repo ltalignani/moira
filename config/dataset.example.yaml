@@ -178,8 +178,12 @@ analyses: []        # e.g. [pca, localpca, fst, gone2]; optional module pong (wi
 #                         # chromosome name. Results: the phased stage read by h12 and xpehh.
 #     threads: 1            # per run; more than 1 makes the phased stage non-reproducible for a given seed
 #     ne: 15000             # --hmm-ne, SHAPEIT5's default (human); no rule fixes it for another species:
-#                         # judge its effect on the haplotype-based results before relying on a change
+#                         # judge its effect (seed_check, haplotype-based results) before relying on a change
 #     pbwt_mac: 5           # --pbwt-mac, SHAPEIT5's default
+#     seed_check: false     # phase each chromosome a second time with another seed (same map and threads)
+#                         # and report the switch rate between the two runs at heterozygous calls
+#                         # (seed_disagreement in prep/phasing/summary.tsv): a quality signal without a
+#                         # reference phase, never a failure; doubles the phasing time
 #   selection_annotation: # outliers, nearest genes (snpEff closest, database built from input.annotation)
 #                         # and gene lists (results/<dataset>/selection/gene_lists, one ID per line, no header)
 #     percentiles:          # outlier threshold per statistic, a value at or above it is an outlier

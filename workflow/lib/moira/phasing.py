@@ -27,12 +27,16 @@ from .seeds import derive_seed, global_seed
 from .tables import write_tsv
 
 # SHAPEIT5's own defaults: threads 1 keeps a seed reproducible (more threads do not)
-ANALYSIS = Analysis("phasing", {"threads": 1, "ne": 15000, "pbwt_mac": 5})
+ANALYSIS = Analysis("phasing", {"threads": 1, "ne": 15000, "pbwt_mac": 5, "seed_check": False})
 MIN_SAMPLES = 50  # phase_common refuses fewer samples per run
 
 
 def validate(cfg: dict) -> None:
-    raise_if(ANALYSIS.problems(cfg, positive=("threads", "ne", "pbwt_mac")))
+    found = ANALYSIS.problems(cfg, positive=("threads", "ne", "pbwt_mac"))
+    seed_check = ANALYSIS.settings(cfg)["seed_check"]
+    if not isinstance(seed_check, bool):
+        found.append(f"params.phasing.seed_check: must be true or false (got {seed_check!r})")
+    raise_if(found)
 
 
 def sample_problem(groups: dict[str, list[str]]) -> str | None:
@@ -65,6 +69,39 @@ def run_seed(cfg: dict, chrom: str) -> int:
     fixed default). Keyed by chromosome name, so the chromosome list does not
     matter."""
     return derive_seed(global_seed(cfg), "phasing", chrom, 1)
+
+
+def check_seed(cfg: dict, chrom: str) -> int:
+    """Seed of the second run of `chrom` when seed_check is on (its output only
+    measures the disagreement; run 1 forms the phased stage)."""
+    return derive_seed(global_seed(cfg), "phasing", chrom, 2)
+
+
+def _het_alleles(call: str) -> tuple[str, str] | None:
+    """The two alleles of a phased heterozygous call, else None."""
+    a, sep, b = call.partition(":")[0].partition("|")
+    return (a, b) if sep and a != b and "." not in (a, b) else None
+
+
+def switch_rate(reference, other) -> float | None:
+    """Switch rate of `other` against `reference`: aligned sites, each a list of
+    phased GT calls per sample. Per sample, at its heterozygous calls (in both,
+    same alleles), a switch is a change of phase relative to `reference` between
+    two consecutive such calls; the rate is switches / pairs of consecutive
+    calls, over every sample. None without any pair."""
+    agreed: dict[int, bool] = {}  # per sample: `other` had `reference`'s phase at its last het call
+    switches = pairs = 0
+    for ref_calls, oth_calls in zip(reference, other, strict=True):
+        for i, (r, o) in enumerate(zip(ref_calls, oth_calls, strict=True)):
+            ra, oa = _het_alleles(r), _het_alleles(o)
+            if ra is None or oa is None or set(ra) != set(oa):
+                continue
+            agrees = ra == oa
+            if i in agreed:
+                pairs += 1
+                switches += agrees != agreed[i]
+            agreed[i] = agrees
+    return switches / pairs if pairs else None
 
 
 def linear_map(chrom: str, length: int, rate: float) -> str:
@@ -175,7 +212,7 @@ def restore_missing(before, after, counts: dict):
         raise OutputMismatch(f"{counts['sites'] + rest} sites before phasing, {counts['sites']} after")
 
 
-# seed_disagreement: empty until a seed check fills it
+# seed_disagreement: switch rate of the seed check's run against the phased stage, empty without it
 SUMMARY_COLUMNS = ["chrom", "samples", "sites", "missing_restored", "map", "seed", "threads", "seconds",
                    "seed_disagreement"]
 
@@ -194,6 +231,28 @@ def _fields(lines):
     return (line.rstrip("\n").split("\t") for line in lines if not line.startswith("#"))
 
 
+def _disagreement(stage: Path, check: Path, chrom: str) -> float | None:
+    """Switch rate of the seed check's output against the phased stage (whose
+    restored missing calls are skipped); None, with a message, when the two do
+    not hold the same sites."""
+    def calls(path):
+        return subprocess.Popen(["bcftools", "query", "-f", "[%GT\t]\n", str(path)], stdout=subprocess.PIPE,
+                                text=True)
+
+    with calls(stage) as a, calls(check) as b:
+        try:
+            rate = switch_rate((line.rstrip("\t\n").split("\t") for line in a.stdout),
+                               (line.rstrip("\t\n").split("\t") for line in b.stdout))
+        except ValueError:
+            print(f"seed check of {chrom}: its output does not hold the sites or samples of the phased stage; "
+                  "no disagreement", file=sys.stderr)
+            return None
+    if a.returncode or b.returncode:
+        print(f"seed check of {chrom}: bcftools failed; no disagreement", file=sys.stderr)
+        return None
+    return rate
+
+
 def run(cfg: dict, binary: str, chrom: str, src: Path, out: Path, summary: Path, threads: int, log: Path) -> None:
     """Phase `chrom` of `src` (the raw biallelic stage, AC/AN filled, indexed) into
     `out` (indexed BCF) and write its summary row to `summary`."""
@@ -209,16 +268,23 @@ def run(cfg: dict, binary: str, chrom: str, src: Path, out: Path, summary: Path,
         gmap.write_text(linear_map(chrom, read_fai(Path(cfg["input"]["reference"]))[chrom], rate))
         map_used = f"constant rate {rate:g}"
     seed = run_seed(cfg, chrom)
-    cmd = [binary, "--input", str(src), "--region", chrom, "--map", str(gmap), "--output", str(raw_out),
-           "--seed", str(seed), "--thread", str(threads), "--hmm-ne", str(s["ne"]),
-           "--pbwt-mac", str(s["pbwt_mac"]), "--log", str(log)]
-    print("running: " + " ".join(cmd), file=sys.stderr)
-    start = time.monotonic()
-    try:
+    check_out, check_log = out.with_suffix(".seed_check.bcf"), log.with_suffix(".seed_check" + log.suffix)
+
+    def phase(run_seed_: int, output: Path, run_log: Path) -> int:
+        """One phase_common run of `chrom`; its exit status."""
+        cmd = [binary, "--input", str(src), "--region", chrom, "--map", str(gmap), "--output", str(output),
+               "--seed", str(run_seed_), "--thread", str(threads), "--hmm-ne", str(s["ne"]),
+               "--pbwt-mac", str(s["pbwt_mac"]), "--log", str(run_log)]
+        print("running: " + " ".join(cmd), file=sys.stderr)
         done = subprocess.run(cmd, capture_output=True, text=True, errors="replace", check=False)
         sys.stderr.write(done.stdout[-5000:] + done.stderr[-5000:])
-        if done.returncode:
-            raise SystemExit(f"SHAPEIT5 phase_common failed on {chrom} (exit {done.returncode}); see {log}")
+        return done.returncode
+
+    start = time.monotonic()
+    try:
+        code = phase(seed, raw_out, log)
+        if code:
+            raise SystemExit(f"SHAPEIT5 phase_common failed on {chrom} (exit {code}); see {log}")
         seconds = round(time.monotonic() - start, 1)
         counts = {}
         with subprocess.Popen(["bcftools", "view", "-Ov", str(src)], stdout=subprocess.PIPE, text=True) as before, \
@@ -242,12 +308,21 @@ def run(cfg: dict, binary: str, chrom: str, src: Path, out: Path, summary: Path,
         if before.returncode or after.returncode or writer.returncode:
             raise SystemExit(f"phased stage of {chrom}: bcftools failed")
         subprocess.run(["bcftools", "index", "-f", str(out)], check=True)
+        disagreement = None
+        if s["seed_check"]:  # never fails the run: a failed check leaves the column empty
+            code = phase(check_seed(cfg, chrom), check_out, check_log)
+            if code:
+                print(f"seed check of {chrom}: SHAPEIT5 failed (exit {code}), no disagreement; see {check_log}",
+                      file=sys.stderr)
+            else:
+                disagreement = _disagreement(out, check_out, chrom)
     finally:
         gmap.unlink(missing_ok=True)
         raw_out.unlink(missing_ok=True)
+        check_out.unlink(missing_ok=True)
     row = {"chrom": chrom, "samples": len(names), "sites": counts["sites"],
            "missing_restored": counts["missing_restored"], "map": map_used, "seed": seed,
-           "threads": threads, "seconds": seconds, "seed_disagreement": None}
+           "threads": threads, "seconds": seconds, "seed_disagreement": disagreement}
     write_tsv(summary, SUMMARY_COLUMNS, [row])
     print(f"phased stage of {chrom}: " + ", ".join(f"{k} {row[k]}" for k in SUMMARY_COLUMNS[1:]), file=sys.stderr)
 

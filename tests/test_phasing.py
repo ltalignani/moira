@@ -109,3 +109,28 @@ def test_a_map_without_its_header_or_with_a_bad_value_is_refused(tmp_path):
     assert bad and "line 2" in bad[0]
     assert "not found" in phasing.map_problems(tmp_path / "absent.tsv", ["chr1"])[0]
     assert "finite" in phasing.map_problems(_map(tmp_path, "chrom\tpos\tcM\nchr1\t1\tnan\n"), ["chr1"])[0]
+
+
+# ---- seed check: disagreement between two runs --------------------------------
+def test_switch_rate_counts_phase_flips_between_consecutive_heterozygous_calls():
+    # sample 1: hets at every site, run 2 flips the phase at sites 2-3 (two switches of three)
+    # sample 2: same phase throughout, one homozygous and one missing call in between (no switch of two)
+    run1 = [["0|1", "1|0"], ["0|1", "1|1"], ["1|0", ".|."], ["0|1", "0|1"], ["0|0", "1|0"]]
+    run2 = [["0|1", "1|0"], ["1|0", "1|1"], ["0|1", "0|1"], ["0|1", "0|1"], ["0|0", "1|0"]]
+    assert phasing.switch_rate(iter(run1), iter(run2)) == pytest.approx(2 / 5)
+
+
+def test_identical_runs_disagree_nowhere_and_a_whole_flip_is_no_switch():
+    run1 = [["0|1"], ["1|0"], ["0|1"]]
+    assert phasing.switch_rate(iter(run1), iter(run1)) == 0
+    assert phasing.switch_rate(iter(run1), iter([["1|0"], ["0|1"], ["1|0"]])) == 0
+
+
+def test_switch_rate_is_undefined_without_two_heterozygous_calls_in_a_sample():
+    assert phasing.switch_rate(iter([["0|1"], ["0|0"]]), iter([["1|0"], ["0|0"]])) is None
+
+
+def test_the_seed_check_run_has_its_own_seed():
+    cfg = _cfg(42, ["chr1"])
+    assert phasing.check_seed(cfg, "chr1") not in (phasing.run_seed(cfg, "chr1"), 15052011)
+    assert phasing.check_seed(cfg, "chr1") == phasing.check_seed(_cfg(42, ["chr1", "chr2"]), "chr1")

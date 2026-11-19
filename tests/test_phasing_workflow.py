@@ -3,6 +3,7 @@ stand-in (tests/bin/fake_shapeit5). The synthetic dataset has 30 samples, under
 SHAPEIT5's floor of 50, so these tests simulate their own: 3 x 20 samples.
 Config checks run as dry runs; the real-binary checks (switch error against the
 true haplotypes, reproducibility) are in test_phasing_real.py."""
+import re
 import stat
 from pathlib import Path
 
@@ -111,10 +112,11 @@ def test_phasing_takes_precedence_over_a_raw_vcf_declared_phased(run_snakemake, 
 
 
 def test_parameters_are_checked(run_snakemake, big, tmp_path):
-    _cfg, path = make_cfg(tmp_path, big, params={"phasing": {"threads": 0, "ne": -5, "pbwt_mac": "x"}})
+    _cfg, path = make_cfg(tmp_path, big, params={"phasing": {"threads": 0, "ne": -5, "pbwt_mac": "x",
+                                                             "seed_check": "yes"}})
     res, out = dry(run_snakemake, path)
     assert res.returncode != 0
-    assert all(f"params.phasing.{k}" in out for k in ("threads", "ne", "pbwt_mac"))
+    assert all(f"params.phasing.{k}" in out for k in ("threads", "ne", "pbwt_mac", "seed_check"))
 
 
 def write_map(path, chroms=CHROMS, length=100_000, cm_per_bp=1e-6, rows=None):
@@ -260,7 +262,7 @@ def test_the_dashboard_shows_phasing_first_in_the_selection_section(phased_run):
     entry = entry_html(page, "phasing")
     assert "prep/phasing/summary.tsv" in entry and "seed_disagreement" in entry
     params = entry.split("Parameters used", 1)[1]
-    assert all(f"<td>{k}</td>" in params for k in ("threads", "ne", "pbwt_mac"))
+    assert all(f"<td>{k}</td>" in params for k in ("threads", "ne", "pbwt_mac", "seed_check"))
 
 
 def test_the_dashboard_names_the_phased_stage_as_haplotype_source(phased_run):
@@ -322,3 +324,29 @@ def test_the_phasing_reads_a_genetic_map_file(run_snakemake, big, unphased, tmp_
         assert f"genetic map: {chrom}:1=0 {chrom}:40000=0.5 {chrom}:100000=3.25\n" in log
     h12 = Path(cfg["paths"]["results"]) / cfg["dataset"]["name"] / "selection" / "h12"
     assert (h12 / "popA.h12.tsv").stat().st_size > 0
+
+
+def test_the_seed_check_reports_a_disagreement_per_chromosome_and_leaves_no_second_stage(
+        run_snakemake, big, unphased, tmp_path):
+    cfg, _ = make_cfg(tmp_path, big, params={"phasing": {"seed_check": True}})
+    cfg["input"]["vcf"]["files"] = [str(unphased[0])]
+    path = tmp_path / "cfg2.yaml"
+    path.write_text(yaml.safe_dump(cfg, sort_keys=False))
+    res = run_snakemake(path)
+    assert res.returncode == 0, res.stdout + res.stderr
+    out = Path(cfg["paths"]["results"]) / cfg["dataset"]["name"]
+    stages = Path(cfg["paths"]["scratch"]) / cfg["dataset"]["name"] / "stages" / "phased"
+    rows = read_tsv(out / "prep" / "phasing" / "summary.tsv")
+    assert [r["chrom"] for r in rows] == list(CHROMS)
+    for r in rows:
+        # the stand-in draws each phase from the seed: two seeds disagree about half the time
+        assert 0.3 < float(r["seed_disagreement"]) < 0.7, r
+        # run 2: another seed than run 1 (the phased stage's), the same map and threads
+        run1 = (out / "logs" / f"phasing_run.{r['chrom']}.shapeit5.log").read_text()
+        run2 = (out / "logs" / f"phasing_run.{r['chrom']}.shapeit5.seed_check.log").read_text()
+        seed1, seed2 = (re.search(r"--seed (\d+)", log).group(1) for log in (run1, run2))
+        assert seed1 == r["seed"] and seed2 != seed1
+        assert "--thread 1 " in run2
+        assert run2.split("genetic map: ")[1] == run1.split("genetic map: ")[1]
+    files = {p.name for p in stages.iterdir() if p.is_file()}
+    assert files == {f"{c}{ext}" for c in CHROMS for ext in (".bcf", ".bcf.csi", ".summary.tsv")}
