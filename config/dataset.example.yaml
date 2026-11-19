@@ -184,6 +184,9 @@ analyses: []        # e.g. [pca, localpca, fst, gone2]; optional module pong (wi
 #                         # and report the switch rate between the two runs at heterozygous calls
 #                         # (seed_disagreement in prep/phasing/summary.tsv): a quality signal without a
 #                         # reference phase, never a failure; doubles the phasing time
+#                         # With a reference phase: a validation manifest entry of kind switch_error
+#                         # (analysis phasing, class B, reference: a phased VCF) gives the switch error
+#                         # rate per chromosome in validation/report.tsv (see moira/validation.py)
 #   selection_annotation: # outliers, nearest genes (snpEff closest, database built from input.annotation)
 #                         # and gene lists (results/<dataset>/selection/gene_lists, one ID per line, no header)
 #     percentiles:          # outlier threshold per statistic, a value at or above it is an outlier

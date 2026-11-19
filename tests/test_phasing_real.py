@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from moira.tables import read_tsv
 from phasing_support import CHROMS, gts, unphased_copy
 
 BINARY = shutil.which(os.environ.get("MOIRA_SHAPEIT5", ""))
@@ -28,7 +29,7 @@ def data(tmp_path_factory):
     return ds, truth, vcf
 
 
-def _run(run_snakemake, data, tmp: Path):
+def _run(run_snakemake, data, tmp: Path, *targets: str, manifest: Path | None = None):
     ds, _truth, vcf = data
     cfg = yaml.safe_load(ds["config"].read_text())
     cfg["paths"] = {"results": str(tmp / "r"), "scratch": str(tmp / "s")}
@@ -38,10 +39,12 @@ def _run(run_snakemake, data, tmp: Path):
     cfg["params"] = {"phasing": {"threads": 1}}
     cfg["figures"] = {"dpi": 72, "formats": ["png"]}
     cfg["dashboard"] = False
+    if manifest:
+        cfg["validation"] = {"manifest": str(manifest)}
     tmp.mkdir(parents=True, exist_ok=True)
     path = tmp / "cfg.yaml"
     path.write_text(yaml.safe_dump(cfg))
-    res = run_snakemake(path)
+    res = run_snakemake(path, *targets)
     assert res.returncode == 0, res.stdout + res.stderr
     return Path(cfg["paths"]["scratch"]) / cfg["dataset"]["name"] / "stages" / "phased"
 
@@ -66,8 +69,13 @@ def switch_error(truth: dict, phased: dict[int, list[str]], chrom: str) -> tuple
 
 
 @pytest.fixture(scope="module")
-def first(run_snakemake, data, tmp_path_factory):
-    return _run(run_snakemake, data, tmp_path_factory.mktemp("phasing_real_1"))
+def first_dir(tmp_path_factory):
+    return tmp_path_factory.mktemp("phasing_real_1")
+
+
+@pytest.fixture(scope="module")
+def first(run_snakemake, data, first_dir):
+    return _run(run_snakemake, data, first_dir)
 
 
 def test_switch_error_against_the_true_haplotypes_is_low(first, data):
@@ -84,3 +92,17 @@ def test_same_seed_and_one_thread_give_an_identical_phased_stage(first, run_snak
     second = _run(run_snakemake, data, tmp_path)
     for chrom in CHROMS:
         assert gts(first / f"{chrom}.bcf") == gts(second / f"{chrom}.bcf"), chrom
+
+
+def test_switch_error_validation_against_the_true_haplotypes_is_low(first, first_dir, run_snakemake, data):
+    ds, _truth, _vcf = data
+    tmp = first_dir  # the run of `first`: validation reads its phased stage
+    manifest = tmp / "manifest.yaml"
+    manifest.write_text(yaml.safe_dump({"references": [
+        {"analysis": "phasing", "class": "B", "kind": "switch_error", "reference": str(ds["vcf"])}]}))
+    _run(run_snakemake, data, tmp, "validate", manifest=manifest)
+    name = yaml.safe_load(ds["config"].read_text())["dataset"]["name"]
+    rows = read_tsv(tmp / "r" / name / "validation" / "report.tsv")
+    assert [r["chrom"] for r in rows] == list(CHROMS)
+    for r in rows:
+        assert r["status"] == "measured" and float(r["max_difference"]) < MAX_SWITCH_ERROR, r

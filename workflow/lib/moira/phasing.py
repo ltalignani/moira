@@ -84,11 +84,18 @@ def _het_alleles(call: str) -> tuple[str, str] | None:
 
 
 def switch_rate(reference, other) -> float | None:
-    """Switch rate of `other` against `reference`: aligned sites, each a list of
-    phased GT calls per sample. Per sample, at its heterozygous calls (in both,
-    same alleles), a switch is a change of phase relative to `reference` between
-    two consecutive such calls; the rate is switches / pairs of consecutive
-    calls, over every sample. None without any pair."""
+    """Switch rate of `other` against `reference` (see switch_counts): switches /
+    pairs, None without any pair."""
+    switches, pairs = switch_counts(reference, other)
+    return switches / pairs if pairs else None
+
+
+def switch_counts(reference, other) -> tuple[int, int]:
+    """(switches, pairs) of `other` against `reference`: aligned sites, each a
+    list of GT calls per sample. Per sample, at its heterozygous calls phased in
+    both (same alleles), a switch is a change of phase relative to `reference`
+    between two consecutive such calls; pairs counts the consecutive calls, over
+    every sample. ValueError when the two do not hold as many sites or samples."""
     agreed: dict[int, bool] = {}  # per sample: `other` had `reference`'s phase at its last het call
     switches = pairs = 0
     for ref_calls, oth_calls in zip(reference, other, strict=True):
@@ -101,7 +108,7 @@ def switch_rate(reference, other) -> float | None:
                 pairs += 1
                 switches += agrees != agreed[i]
             agreed[i] = agrees
-    return switches / pairs if pairs else None
+    return switches, pairs
 
 
 def linear_map(chrom: str, length: int, rate: float) -> str:

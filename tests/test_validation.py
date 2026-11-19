@@ -14,6 +14,7 @@ from moira.validation import (
     register_ids,
     run_manifest,
 )
+from phasing_support import sh
 
 
 def write_tsv(path, header, rows):
@@ -120,6 +121,89 @@ def test_manifest_problems_become_error_rows_not_exceptions(tmp_path, repo):
     assert run_manifest(tmp_path / "missing.yaml", tmp_path, repo / "docs" / "divergences.md", [])[0]["status"] == "error"
     m.write_text("references:\n")
     assert run_manifest(m, tmp_path, repo / "docs" / "divergences.md", []) == []
+
+
+# ---- switch_error: the phased stage against a reference phase ---------------------------
+def write_vcf(path, samples, records, bcf=False):
+    """A VCF (or indexed BCF) of `records`: (chrom, pos, ref, alt, [GT per sample])."""
+    lines = ["##fileformat=VCFv4.2", '##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">',
+             *(f"##contig=<ID={c}>" for c in dict.fromkeys(r[0] for r in records)),
+             "\t".join(["#CHROM", "POS", "ID", "REF", "ALT", "QUAL", "FILTER", "INFO", "FORMAT", *samples])]
+    lines += ["\t".join([c, str(p), ".", ref, alt, ".", "PASS", ".", "GT", *gts]) for c, p, ref, alt, gts in records]
+    vcf = path.with_suffix(".vcf")
+    vcf.write_text("\n".join(lines) + "\n")
+    if not bcf:
+        return vcf
+    sh(f"bcftools view -Ob -o {path} {vcf} && bcftools index -f {path}")
+    return path
+
+
+@pytest.fixture
+def switch_case(tmp_path):
+    """A phased stage of two chromosomes and a reference phase sharing three chr1
+    sites with it (chr1:300 has another ALT; 250 and 350 are in one file only),
+    with its samples in another order and one more. Worked by hand: S1 agrees at
+    100, disagrees at 200, agrees at 400 (2 switches over 2 pairs); S2 is
+    heterozygous at 100 and 400 only, same phase (0 over 1): 2 switches / 3 pairs."""
+    stage = {
+        "chr1": write_vcf(tmp_path / "chr1.bcf", ["S1", "S2"], [
+            ("chr1", 100, "A", "C", ["0|1", "1|0"]), ("chr1", 200, "A", "C", ["0|1", "0|0"]),
+            ("chr1", 300, "A", "C", ["1|0", "0|1"]), ("chr1", 350, "A", "C", ["0|1", "0|1"]),
+            ("chr1", 400, "A", "C", ["1|0", "1|0"])], bcf=True),
+        "chr2": write_vcf(tmp_path / "chr2.bcf", ["S1", "S2"], [("chr2", 100, "A", "C", ["0|1", "1|0"])],
+                          bcf=True),
+    }
+    reference = write_vcf(tmp_path / "reference", ["S2", "S1", "S3"], [
+        ("chr1", 100, "A", "C", ["1|0", "0|1", "0|1"]), ("chr1", 200, "A", "C", ["0|0", "1|0", "0|1"]),
+        ("chr1", 250, "A", "C", ["0|1", "0|1", "0|1"]), ("chr1", 300, "A", "G", ["0|1", "0|1", "0|1"]),
+        ("chr1", 400, "A", "C", ["1|0", "1|0", "0|1"])])
+    return stage, reference, tmp_path
+
+
+def switch_manifest(tmp_path, reference, **over):
+    m = tmp_path / "manifest.yaml"
+    m.write_text(yaml.safe_dump({"references": [
+        {"analysis": "phasing", "class": "B", "kind": "switch_error", "reference": str(reference), **over}]}))
+    return m
+
+
+def test_switch_error_gives_the_rate_of_each_phased_chromosome_on_shared_samples_and_sites(switch_case, repo):
+    stage, reference, tmp = switch_case
+    rows = run_manifest(switch_manifest(tmp, reference), tmp, repo / "docs" / "divergences.md", ["phasing"],
+                        phased_stage=stage)
+    assert [(r["analysis"], r["class"], r["chrom"]) for r in rows] == [("phasing", "B", "chr1"),
+                                                                        ("phasing", "B", "chr2")]
+    chr1, chr2 = rows
+    assert chr1["status"] == "measured" and chr1["max_difference"] == pytest.approx(2 / 3)
+    assert "2 shared samples" in chr1["detail"] and "3 shared sites" in chr1["detail"]
+    assert chr2["status"] == "warn" and "no site" in chr2["detail"]
+
+
+def test_switch_error_problems_are_report_lines(switch_case, repo):
+    stage, reference, tmp = switch_case
+    register = repo / "docs" / "divergences.md"
+    strangers = write_vcf(tmp / "strangers", ["X1", "X2"], [("chr1", 100, "A", "C", ["0|1", "1|0"])])
+    rows = run_manifest(switch_manifest(tmp, strangers), tmp, register, ["phasing"], phased_stage=stage)
+    assert [r["status"] for r in rows] == ["warn"] and "no sample" in rows[0]["detail"]
+    rows = run_manifest(switch_manifest(tmp, tmp / "absent.vcf.gz"), tmp, register, ["phasing"],
+                        phased_stage=stage)
+    assert [r["status"] for r in rows] == ["warn"] and "absent.vcf.gz" in rows[0]["detail"]
+    garbage = tmp / "garbage.vcf"
+    garbage.write_text("not a VCF\n")
+    rows = run_manifest(switch_manifest(tmp, garbage), tmp, register, ["phasing"], phased_stage=stage)
+    assert [r["status"] for r in rows] == ["warn"] and "cannot read" in rows[0]["detail"]
+    rows = run_manifest(switch_manifest(tmp, reference), tmp, register, ["phasing"], phased_stage={})
+    assert [r["status"] for r in rows] == ["skipped"] and "phased stage" in rows[0]["detail"]
+
+
+def test_a_switch_error_entry_must_be_class_b_of_phasing(switch_case, repo):
+    stage, reference, tmp = switch_case
+    register = repo / "docs" / "divergences.md"
+    for over in ({"class": "A"}, {"analysis": "h12"}):
+        rows = run_manifest(switch_manifest(tmp, reference, **over), tmp, register, ["phasing", "h12"],
+                            phased_stage=stage)
+        assert [r["status"] for r in rows] == ["error"] and "switch_error" in rows[0]["detail"]
+        assert rows[0]["class"] == "B"  # a misdeclared entry never fails validation
 
 
 # ---- register -------------------------------------------------------------------------

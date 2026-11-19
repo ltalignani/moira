@@ -12,7 +12,7 @@ import yaml
 
 from dashboard_support import entry_html, entry_order, notes, overview_value
 from moira.tables import read_tsv
-from phasing_support import CHROMS, FAKE, gts, unphased_copy
+from phasing_support import CHROMS, FAKE, gts, sh, unphased_copy
 
 
 @pytest.fixture(scope="module")
@@ -350,3 +350,34 @@ def test_the_seed_check_reports_a_disagreement_per_chromosome_and_leaves_no_seco
         assert run2.split("genetic map: ")[1] == run1.split("genetic map: ")[1]
     files = {p.name for p in stages.iterdir() if p.is_file()}
     assert files == {f"{c}{ext}" for c in CHROMS for ext in (".bcf", ".bcf.csi", ".summary.tsv")}
+
+
+# ---- switch_error validation ----------------------------------------------------------
+def test_switch_error_validation_measures_the_phased_stage_without_failing(phased_run, run_snakemake, big,
+                                                                           tmp_path):
+    cfg, stages = phased_run
+    out = Path(cfg["paths"]["results"]) / cfg["dataset"]["name"]
+    itself = tmp_path / "itself.vcf.gz"  # the phased stage as its own reference: no switch
+    sh(f"bcftools concat -Oz -o {itself} " + " ".join(str(stages / "phased" / f"{c}.bcf") for c in CHROMS))
+    strangers = tmp_path / "strangers.vcf.gz"  # no sample in common
+    sh(f"bcftools query -l {big['vcf']} | sed 's/^/other_/' > {tmp_path / 'names'} && "
+       f"bcftools reheader -s {tmp_path / 'names'} -o {strangers} {big['vcf']}")
+    manifest = tmp_path / "manifest.yaml"
+    manifest.write_text(yaml.safe_dump({"references": [
+        {"analysis": "phasing", "class": "B", "kind": "switch_error", "reference": str(r)}
+        for r in (big["vcf"], itself, strangers)]}))
+    cfg = {**cfg, "validation": {"manifest": str(manifest)}}
+    path = tmp_path / "cfg.yaml"
+    path.write_text(yaml.safe_dump(cfg))
+    res = run_snakemake(path, "validate", "--forcerun", "validate")
+    assert res.returncode == 0, res.stdout + res.stderr
+    rows = read_tsv(out / "validation" / "report.tsv")
+    assert [(r["analysis"], r["class"]) for r in rows] == [("phasing", "B")] * 7
+    true_rows, itself_rows, stranger_rows = rows[:3], rows[3:6], rows[6:]
+    for chrom, r in zip(CHROMS, true_rows, strict=True):
+        # the stand-in draws each phase from the seed: about half the true phases switch
+        assert r["status"] == "measured" and r["chrom"] == chrom, r
+        assert 0.3 < float(r["max_difference"]) < 0.7, r
+        assert "60 shared samples" in r["detail"], r
+    assert all(r["status"] == "measured" and float(r["max_difference"]) == 0 for r in itself_rows)
+    assert stranger_rows[0]["status"] == "warn" and "no sample shared" in stranger_rows[0]["detail"]

@@ -35,6 +35,10 @@ example).
 Its run summary (`prep/phasing/summary.tsv`, one row per chromosome) is the
 first entry of the dashboard's Selection section, and the dashboard names the
 haplotype source in its overview and on every haplotype-based analysis.
+With a reference phase (trios, known haplotypes), a validation manifest entry
+`{analysis: phasing, class: B, kind: switch_error, reference: phase.vcf.gz}`
+adds the switch error rate of the phased stage per chromosome to
+`validation/report.tsv` (shared samples and sites only; never a failure).
 `species.mutation_rate` is per site per generation (never per year), shared by
 GONE2 and Stairway Plot 2; a value outside 1e-10 to 1e-7 draws a warning.
 
