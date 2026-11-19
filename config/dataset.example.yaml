@@ -22,7 +22,11 @@ genome:
     chr2: {type: autosome}
 species:            # no defaults: set what the enabled analyses need
   mutation_rate: 2.8e-9   # per site per generation (never per year)
-  recombination_rate: 1.0e-8
+  recombination_rate: 1.0e-8   # per base per generation; or a genetic map (read by phasing):
+  # recombination_rate: {map: /path/to/genetic_map.tsv}
+  #   Moira's genetic map format (for any analysis that reads a map): one tab-separated file, header
+  #   `chrom pos cM`, positions (bp) and cM non-decreasing within each chromosome, every phased
+  #   chromosome present; checked at start. GONE2 needs a constant rate and refuses the map form.
   generation_time: 0.1
 analyses: []        # e.g. [pca, localpca, fst, gone2]; optional module pong (with admixture) aligns
                     # the ADMIXTURE runs across K with pong (own conda env), see README; optional
@@ -168,7 +172,8 @@ analyses: []        # e.g. [pca, localpca, fst, gone2]; optional module pong (wi
 #     region_set: null
 #   phasing:              # SHAPEIT5 phase_common, every group sample together (at least 50, else the config
 #                         # is refused), one whole-chromosome run per chromosome on the unmasked biallelic
-#                         # PASS SNPs; map: linear, from the constant species.recombination_rate; calls
+#                         # PASS SNPs; map: linear from a constant species.recombination_rate, or each
+#                         # chromosome's points of the map file (species.recombination_rate.map); calls
 #                         # missing in the raw VCF stay missing (.|.); seeds derived from `seed` and the
 #                         # chromosome name. Results: the phased stage read by h12 and xpehh.
 #     threads: 1            # per run; more than 1 makes the phased stage non-reproducible for a given seed

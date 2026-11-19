@@ -8,11 +8,14 @@ from moira.haplotypes import needs_haplotypes
 
 PHASING_SCRIPT = Path(workflow.basedir) / "scripts" / "phasing.py"
 _phasing = moira_phasing.ANALYSIS.settings(config)
+PHASING_MAP = moira_phasing.map_file(config)  # None for a constant rate
 
 if enable_analysis("phasing", moira_phasing):
-    _problem = moira_phasing.sample_problem(GROUPS)
-    if _problem:
-        raise WorkflowError("Invalid Moira configuration:\n  - " + _problem)
+    _problems = [p for p in [moira_phasing.sample_problem(GROUPS)] if p]
+    if PHASING_MAP:
+        _problems += moira_phasing.map_problems(PHASING_MAP, moira_phasing.phased_chromosomes(config))
+    if _problems:
+        raise WorkflowError("Invalid Moira configuration:\n  - " + "\n  - ".join(_problems))
     if not FROM_PHASED_STAGE:
         _hap_analyses = ", ".join(a for a in ANALYSES if needs_haplotypes(a))
         warn(f"phasing is enabled but no haplotype-based analysis is ({_hap_analyses}): phasing not run")
@@ -25,6 +28,7 @@ rule phasing_run:
     input:
         bcf=STAGES / "biallelic" / "{chrom}.bcf",
         csi=STAGES / "biallelic" / "{chrom}.bcf.csi",
+        genetic_map=[PHASING_MAP] if PHASING_MAP else [],  # a change of the map file phases again
     output:
         multiext(str(PHASED_STAGE_DIR / "{chrom}"), ".bcf", ".bcf.csi"),
         summary=PHASED_STAGE_DIR / "{chrom}.summary.tsv",

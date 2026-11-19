@@ -57,3 +57,55 @@ def test_an_output_with_other_samples_or_another_order_fails():
     phasing.check_samples(["S01", "S02"], ["S01", "S02"])
     with pytest.raises(phasing.OutputMismatch, match="samples"):
         phasing.check_samples(["S01", "S02"], ["S02", "S01"])
+
+
+# ---- genetic map file (species.recombination_rate: {map: path}) ----------------
+def _map(tmp_path, text):
+    p = tmp_path / "map.tsv"
+    p.write_text(text)
+    return p
+
+
+GOOD_MAP = "chrom\tpos\tcM\nchr1\t1\t0\nchr1\t50000\t0.4\nchr1\t100000\t1.5\nchr2\t10\t0\nchr2\t90000\t2\n"
+
+
+def test_a_map_file_is_split_per_chromosome_into_shapeit5_format(tmp_path):
+    path = _map(tmp_path, GOOD_MAP)
+    one = [line.split() for line in phasing.chromosome_map(path, "chr1").splitlines()]
+    assert one == [["pos", "chr", "cM"], ["1", "chr1", "0"], ["50000", "chr1", "0.4"], ["100000", "chr1", "1.5"]]
+    two = [line.split() for line in phasing.chromosome_map(path, "chr2").splitlines()]
+    assert two == [["pos", "chr", "cM"], ["10", "chr2", "0"], ["90000", "chr2", "2"]]
+
+
+def test_a_well_formed_map_holding_every_phased_chromosome_passes(tmp_path):
+    assert phasing.map_problems(_map(tmp_path, GOOD_MAP), ["chr1", "chr2"]) == []
+
+
+def test_a_map_with_decreasing_positions_is_refused(tmp_path):
+    path = _map(tmp_path, GOOD_MAP.replace("chr1\t100000\t1.5", "chr1\t40000\t1.5"))
+    (problem,) = phasing.map_problems(path, ["chr1", "chr2"])
+    assert "chr1" in problem and "position" in problem and "40000" in problem
+
+
+def test_a_map_with_decreasing_cm_is_refused(tmp_path):
+    path = _map(tmp_path, GOOD_MAP.replace("chr2\t90000\t2", "chr2\t90000\t-1"))
+    (problem,) = phasing.map_problems(path, ["chr1", "chr2"])
+    assert "chr2" in problem and "cM" in problem
+
+
+def test_a_map_missing_a_phased_chromosome_is_refused(tmp_path):
+    (problem,) = phasing.map_problems(_map(tmp_path, GOOD_MAP), ["chr1", "chr2", "chr3"])
+    assert "chr3" in problem and "chr1" not in problem
+
+
+def test_every_problem_of_a_map_is_listed(tmp_path):
+    bad = GOOD_MAP.replace("chr1\t100000\t1.5", "chr1\t40000\t1.5").replace("chr2\t90000\t2", "chr2\t90000\t-1")
+    assert len(phasing.map_problems(_map(tmp_path, bad), ["chr1", "chr2", "chr3"])) == 3
+
+
+def test_a_map_without_its_header_or_with_a_bad_value_is_refused(tmp_path):
+    assert "header" in phasing.map_problems(_map(tmp_path, "pos\tchr\tcM\n1\tchr1\t0\n"), ["chr1"])[0]
+    bad = phasing.map_problems(_map(tmp_path, "chrom\tpos\tcM\nchr1\tone\t0\n"), ["chr1"])
+    assert bad and "line 2" in bad[0]
+    assert "not found" in phasing.map_problems(tmp_path / "absent.tsv", ["chr1"])[0]
+    assert "finite" in phasing.map_problems(_map(tmp_path, "chrom\tpos\tcM\nchr1\t1\tnan\n"), ["chr1"])[0]

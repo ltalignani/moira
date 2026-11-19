@@ -3,7 +3,8 @@ haplotypes of every group sample together, one whole-chromosome run per
 chromosome, on the unmasked raw biallelic stage. The result is the phased
 stage, a haplotype source of the haplotype-based analyses (moira.haplotypes).
 
-Per chromosome: a linear genetic map from the constant recombination rate, one
+Per chromosome: the genetic map (linear, from a constant recombination rate, or
+that chromosome's points of a map file in Moira's format), one
 phase_common run (seed derived from the global seed), then the calls missing in
 the input set back to `.|.` and the site count checked; a one-row summary table.
 """
@@ -11,14 +12,17 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import itertools
 import json
+import math
 import subprocess
 import sys
 import time
 from pathlib import Path
 
+from .haplotypes import needs_haplotypes
 from .inputcheck import read_fai
-from .params import Analysis, raise_if
+from .params import Analysis, raise_if, selected_chromosomes
 from .seeds import derive_seed, global_seed
 from .tables import write_tsv
 
@@ -41,6 +45,21 @@ def sample_problem(groups: dict[str, list[str]]) -> str | None:
             f"fewer than {MIN_SAMPLES} per run (no reference panel)")
 
 
+def phased_chromosomes(cfg: dict) -> list[str]:
+    """The chromosomes some enabled haplotype-based analysis reads (the phased
+    stage is built on demand for them only), in genome order."""
+    wanted = {c for a in cfg["analyses"] if needs_haplotypes(a)
+              for c in selected_chromosomes(cfg, (cfg.get("params") or {}).get(a) or {})}
+    return [c for c in cfg["genome"]["chromosomes"] if c in wanted]
+
+
+def map_file(cfg: dict) -> Path | None:
+    """The genetic map file (species.recombination_rate: {map: path}), or None
+    for a constant rate."""
+    rate = (cfg.get("species") or {}).get("recombination_rate")
+    return Path(rate["map"]) if isinstance(rate, dict) else None
+
+
 def run_seed(cfg: dict, chrom: str) -> int:
     """Seed of the run that forms the phased stage of `chrom` (never SHAPEIT5's
     fixed default). Keyed by chromosome name, so the chromosome list does not
@@ -53,6 +72,63 @@ def linear_map(chrom: str, length: int, rate: float) -> str:
     rate (per base per generation): two points, position 1 and `length`,
     cM = position x rate x 100."""
     rows = [f"{pos} {chrom} {pos * rate * 100:.9f}" for pos in (1, length)]
+    return "pos chr cM\n" + "\n".join(rows) + "\n"
+
+
+MAP_HEADER = ["chrom", "pos", "cM"]  # Moira's genetic map format: one TSV, every chromosome
+
+
+def _read_map(path: Path) -> tuple[dict[str, list[tuple[int, float, str]]], list[str]]:
+    """Points per chromosome of a map in Moira's format, (pos, cM, cM as written),
+    in file order, and the problems that stop the file from being read."""
+    path = Path(path)
+    if not path.is_file():
+        return {}, [f"genetic map not found: {path}"]
+    points: dict[str, list[tuple[int, float, str]]] = {}
+    with open(path) as fh:
+        if fh.readline().rstrip("\n").split("\t") != MAP_HEADER:
+            return {}, [f"genetic map {path}: the header must be {' '.join(MAP_HEADER)} (tab-separated)"]
+        for n, line in enumerate(fh, start=2):
+            if not line.strip():
+                continue
+            f = line.rstrip("\n").split("\t")
+            try:
+                if len(f) != 3 or not math.isfinite(float(f[2])):
+                    raise ValueError
+                points.setdefault(f[0], []).append((int(f[1]), float(f[2]), f[2]))
+            except ValueError:
+                return {}, [(f"genetic map {path}, line {n}: expected chrom, an integer position and a finite "
+                             f"cM, tab-separated: {line.rstrip()!r}")]
+    return points, []
+
+
+def map_problems(path: Path, chroms: list[str]) -> list[str]:
+    """Problems of a genetic map file in Moira's format (header `chrom pos cM`)
+    for phasing `chroms`: positions and cM must be non-decreasing per chromosome
+    and every chromosome of `chroms` present."""
+    points, problems = _read_map(path)
+    if problems:
+        return problems
+    for chrom, pts in points.items():
+        for what, col in (("positions", 0), ("cM", 1)):
+            drop = next(((a, b) for a, b in itertools.pairwise(pts) if b[col] < a[col]), None)
+            if drop:
+                (p0, c0, _), (p1, c1, _) = drop
+                problems.append(f"genetic map {path}: {what} decrease on {chrom} "
+                                f"({c0:g} cM at {p0}, then {c1:g} cM at {p1})")
+    absent = [c for c in chroms if c not in points]
+    if absent:
+        problems.append(f"genetic map {path} lacks phased chromosome(s): {', '.join(absent)}")
+    return problems
+
+
+def chromosome_map(path: Path, chrom: str) -> str:
+    """The SHAPEIT5 genetic map (header `pos chr cM`) of `chrom`, from a map file
+    in Moira's format (checked at workflow start by map_problems)."""
+    points, problems = _read_map(path)
+    if problems:
+        raise ValueError(problems[0])
+    rows = [f"{pos} {chrom} {cm}" for pos, _cm, cm in points[chrom]]
     return "pos chr cM\n" + "\n".join(rows) + "\n"
 
 
@@ -120,11 +196,16 @@ def run(cfg: dict, binary: str, chrom: str, src: Path, out: Path, summary: Path,
     """Phase `chrom` of `src` (the raw biallelic stage, AC/AN filled, indexed) into
     `out` (indexed BCF) and write its summary row to `summary`."""
     s = ANALYSIS.settings(cfg)
-    rate = cfg["species"]["recombination_rate"]
-    length = read_fai(Path(cfg["input"]["reference"]))[chrom]
     out.parent.mkdir(parents=True, exist_ok=True)
     gmap, raw_out = out.with_suffix(".gmap"), out.with_suffix(".shapeit5.bcf")
-    gmap.write_text(linear_map(chrom, length, rate))
+    map_path = map_file(cfg)
+    if map_path:
+        gmap.write_text(chromosome_map(map_path, chrom))
+        map_used = f"genetic map file {map_path}"
+    else:
+        rate = cfg["species"]["recombination_rate"]
+        gmap.write_text(linear_map(chrom, read_fai(Path(cfg["input"]["reference"]))[chrom], rate))
+        map_used = f"constant rate {rate:g}"
     seed = run_seed(cfg, chrom)
     cmd = [binary, "--input", str(src), "--region", chrom, "--map", str(gmap), "--output", str(raw_out),
            "--seed", str(seed), "--thread", str(threads), "--hmm-ne", str(s["ne"]),
@@ -163,7 +244,7 @@ def run(cfg: dict, binary: str, chrom: str, src: Path, out: Path, summary: Path,
         gmap.unlink(missing_ok=True)
         raw_out.unlink(missing_ok=True)
     row = {"chrom": chrom, "samples": len(names), "sites": counts["sites"],
-           "missing_restored": counts["missing_restored"], "map": f"constant rate {rate:g}", "seed": seed,
+           "missing_restored": counts["missing_restored"], "map": map_used, "seed": seed,
            "threads": threads, "seconds": seconds}
     write_tsv(summary, SUMMARY_COLUMNS, [row])
     print(f"phased stage of {chrom}: " + ", ".join(f"{k} {row[k]}" for k in SUMMARY_COLUMNS[1:]), file=sys.stderr)

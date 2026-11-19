@@ -116,6 +116,45 @@ def test_parameters_are_checked(run_snakemake, big, tmp_path):
     assert all(f"params.phasing.{k}" in out for k in ("threads", "ne", "pbwt_mac"))
 
 
+def write_map(path, chroms=CHROMS, length=100_000, cm_per_bp=1e-6, rows=None):
+    """A genetic map in Moira's format (`chrom pos cM`): three points per chromosome."""
+    rows = rows or [f"{c}\t{p}\t{p * cm_per_bp:g}" for c in chroms for p in (1, length // 2, length)]
+    path.write_text("chrom\tpos\tcM\n" + "\n".join(rows) + "\n")
+    return path
+
+
+def map_cfg(tmp_path, dataset, genetic_map, **kw):
+    cfg, _ = make_cfg(tmp_path, dataset, **kw)
+    cfg["species"]["recombination_rate"] = {"map": str(genetic_map)}
+    path = tmp_path / "cfg2.yaml"
+    path.write_text(yaml.safe_dump(cfg, sort_keys=False))
+    return cfg, path
+
+
+def test_a_genetic_map_file_is_accepted(run_snakemake, big, tmp_path):
+    _cfg, path = map_cfg(tmp_path, big, write_map(tmp_path / "map.tsv"))
+    res, out = dry(run_snakemake, path)
+    assert res.returncode == 0, out
+    assert "phasing_run" in out
+
+
+def test_a_malformed_genetic_map_is_refused_with_every_problem_listed(run_snakemake, big, tmp_path):
+    rows = ["chr1\t1\t0", "chr1\t60000\t0.06", "chr1\t50000\t0.1",  # positions decrease
+            "chr2\t1\t0", "chr2\t50000\t0.05", "chr2\t100000\t0.01"]  # cM decrease; chr3 absent
+    _cfg, path = map_cfg(tmp_path, big, write_map(tmp_path / "map.tsv", rows=rows))
+    res, out = dry(run_snakemake, path)
+    assert res.returncode != 0
+    assert "positions decrease on chr1" in out and "cM decrease on chr2" in out
+    assert "lacks phased chromosome(s): chr3" in out
+
+
+def test_a_genetic_map_needs_only_the_chromosomes_phased(run_snakemake, big, tmp_path):
+    genetic_map = write_map(tmp_path / "map.tsv", chroms=("chr1", "chr2"))
+    _cfg, path = map_cfg(tmp_path, big, genetic_map, params={"h12": {"chromosomes": ["chr1", "chr2"]}})
+    res, out = dry(run_snakemake, path)
+    assert res.returncode == 0, out
+
+
 # ---- phased stage through the workflow -------------------------------------------
 MISSING_EVERY = 37  # every 37th call of a PASS record is set missing in the unphased raw VCF
 
@@ -203,3 +242,23 @@ def test_a_site_lost_by_shapeit5_fails_the_run(run_snakemake, big, unphased, tmp
     assert res.returncode != 0
     log = Path(cfg["paths"]["results"]) / cfg["dataset"]["name"] / "logs" / "phasing_run.chr1.log"
     assert "sites before phasing" in log.read_text()
+
+
+def test_the_phasing_reads_a_genetic_map_file(run_snakemake, big, unphased, tmp_path):
+    rows = [f"{c}\t{p}\t{cm}" for c in CHROMS for p, cm in ((1, 0), (40_000, 0.5), (100_000, 3.25))]
+    genetic_map = write_map(tmp_path / "map.tsv", rows=rows)
+    cfg, _ = map_cfg(tmp_path, big, genetic_map)
+    cfg["input"]["vcf"]["files"] = [str(unphased[0])]
+    path = tmp_path / "cfg3.yaml"
+    path.write_text(yaml.safe_dump(cfg, sort_keys=False))
+    res = run_snakemake(path)
+    assert res.returncode == 0, res.stdout + res.stderr
+    stages = Path(cfg["paths"]["scratch"]) / cfg["dataset"]["name"] / "stages"
+    logs = Path(cfg["paths"]["results"]) / cfg["dataset"]["name"] / "logs"
+    for chrom in CHROMS:
+        assert read_tsv(stages / "phased" / f"{chrom}.summary.tsv")[0]["map"] == f"genetic map file {genetic_map}"
+        # phase_common got that chromosome's points of the file, and only them
+        log = (logs / f"phasing_run.{chrom}.shapeit5.log").read_text()
+        assert f"genetic map: {chrom}:1=0 {chrom}:40000=0.5 {chrom}:100000=3.25\n" in log
+    h12 = Path(cfg["paths"]["results"]) / cfg["dataset"]["name"] / "selection" / "h12"
+    assert (h12 / "popA.h12.tsv").stat().st_size > 0

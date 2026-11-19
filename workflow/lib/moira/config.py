@@ -91,9 +91,6 @@ def problems(cfg: dict) -> list[str]:
         if name == "phasing" and (cfg["input"].get("phased_vcf") or {}).get("files"):
             out.append("analysis 'phasing' and input.phased_vcf both give haplotypes: choose one "
                        "(drop 'phasing' from analyses, or input.phased_vcf)")
-        if name == "phasing" and isinstance(species.get("recombination_rate"), dict):
-            out.append("analysis 'phasing' does not read a genetic map file yet: give a constant "
-                       "species.recombination_rate")
         for dotted in spec.get("needs", []):
             if _get(cfg, dotted) in (None, [], {}):
                 out.append(f"analysis '{name}' requires {dotted}, which is not set")

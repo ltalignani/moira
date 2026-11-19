@@ -10,7 +10,8 @@ It refuses fewer than 50 samples, an unindexed input (bcftools -r), a biallelic
 record without AC or AN, and a map that is not `pos chr cM` with non-decreasing
 positions and cM. Multiallelic records are dropped. The output holds GT only:
 heterozygous calls get a phase drawn from the seed, missing calls are imputed
-as 0|0. FAKE_SHAPEIT5_DROP_LAST=1 drops the last site (a lost site).
+as 0|0. The log (--log) lists the map points read, `chr:pos=cM`.
+FAKE_SHAPEIT5_DROP_LAST=1 drops the last site (a lost site).
 """
 import os
 import random
@@ -46,6 +47,7 @@ if "--map" in opts:
     with open(opts["--map"]) as fh:
         lines = fh.read().splitlines()
     last = (-1, -1.0)
+    map_points = [line.split() for line in lines[1:]]
     for line in lines[1:]:
         f = line.split()
         if len(f) != 3:
@@ -101,3 +103,5 @@ subprocess.run(["bcftools", "view", fmt, "-o", out], input="\n".join(header + re
 if "--log" in opts:
     with open(opts["--log"], "w") as fh:
         fh.write(BANNER + "\n" + " ".join(sys.argv[1:]) + "\n")
+        if "--map" in opts:
+            fh.write("genetic map: " + " ".join(f"{p[1]}:{p[0]}={p[2]}" for p in map_points) + "\n")

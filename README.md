@@ -28,7 +28,10 @@ same alleles; everything else still comes from the raw VCF.
 Moira can instead phase the raw VCF itself with SHAPEIT5 phase_common (optional
 module `phasing`, binary in `tools.shapeit5`, at least 50 samples): every group
 sample together, one run per chromosome, giving the phased stage those analyses
-read. The two are refused together.
+read. The two are refused together. Its genetic map is linear from a constant
+`species.recombination_rate`, or read from a file in Moira's format
+(`recombination_rate: {map: path}`, tab-separated `chrom pos cM`, see the config
+example).
 `species.mutation_rate` is per site per generation (never per year), shared by
 GONE2 and Stairway Plot 2; a value outside 1e-10 to 1e-7 draws a warning.
 
