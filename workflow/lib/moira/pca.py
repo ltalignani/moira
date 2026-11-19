@@ -24,13 +24,30 @@ def validate(cfg: dict) -> None:
     params.raise_if(ANALYSIS.problems(cfg))
 
 
+def principal_components(gt: np.ndarray, n_components: int, scaler: str):
+    """PCA (scikit-allel2) of genotype calls `gt` (variants x samples x 2): the
+    coordinates (samples x k), components (k x variants) and explained variance
+    ratios, k = n_components capped by the samples and variants. Fixed sign
+    convention: the largest loading of each axis is positive."""
+    import allel2
+
+    gn = allel2.GenotypeArray(gt).to_n_alt()
+    k = min(n_components, gn.shape[1] - 1, gn.shape[0])
+    coords, model = allel2.pca(gn, n_components=k, scaler=scaler)
+    comps = model.components_.copy()
+    for i in range(k):
+        if comps[i][np.argmax(np.abs(comps[i]))] < 0:
+            coords[:, i] *= -1
+            comps[i] *= -1
+    return coords, comps, list(model.explained_variance_ratio_)
+
+
 def _read_meta(cfg: dict) -> dict[str, dict]:
     with open(cfg["input"]["metadata"]["table"], newline="") as fh:
         return {r["code"]: r for r in csv.DictReader(fh, delimiter="\t")}
 
 
 def run(cfg: dict, zarrs: list[Path], chroms: list[str], samples_tsv: Path, outdir: Path) -> None:
-    import allel2
     import zarr
 
     s = ANALYSIS.settings(cfg)
@@ -51,14 +68,8 @@ def run(cfg: dict, zarrs: list[Path], chroms: list[str], samples_tsv: Path, outd
     gt = np.concatenate(gts, axis=0)
     if gt.shape[0] == 0:
         raise SystemExit("no variants left for PCA (check the filter profile, chromosomes and region set)")
-    gn = allel2.GenotypeArray(gt).to_n_alt()
-    k = min(int(s["n_components"]), gn.shape[1] - 1, gn.shape[0])
-    coords, model = allel2.pca(gn, n_components=k, scaler=s["scaler"])
-    comps = model.components_.copy()
-    for i in range(k):  # fixed sign convention: the largest loading of each axis is positive
-        if comps[i][np.argmax(np.abs(comps[i]))] < 0:
-            coords[:, i] *= -1
-            comps[i] *= -1
+    coords, comps, ratios = principal_components(gt, int(s["n_components"]), s["scaler"])
+    k = coords.shape[1]
 
     outdir.mkdir(parents=True, exist_ok=True)
     pcs = [f"PC{i + 1}" for i in range(k)]
@@ -67,16 +78,14 @@ def run(cfg: dict, zarrs: list[Path], chroms: list[str], samples_tsv: Path, outd
     extra = [c for c in next(iter(meta.values())) if c not in ("code",)]
     with open(outdir / "pca_coords.tsv", "w") as fh:
         fh.write("\t".join(["code", "group", *extra, *pcs]) + "\n")
-        for i, code in enumerate(names):
-            fh.write("\t".join([code, group_of[code], *(meta[code][c] for c in extra),
-                                *(fmt(x) for x in coords[i])]) + "\n")
+        fh.writelines("\t".join([code, group_of[code], *(meta[code][c] for c in extra),
+                                *(fmt(x) for x in coords[i])]) + "\n" for i, code in enumerate(names))
     with open(outdir / "pca_loadings.tsv", "w") as fh:
         fh.write("\t".join(["chrom", "pos", *pcs]) + "\n")
-        fh.writelines("\t".join([chrom_col[j], str(pos_col[j]), *(fmt(comps[i][j]) for i in range(k))]) + "\n" for j in range(gn.shape[0]))
+        fh.writelines("\t".join([chrom_col[j], str(pos_col[j]), *(fmt(comps[i][j]) for i in range(k))]) + "\n" for j in range(comps.shape[1]))
     with open(outdir / "pca_variance.tsv", "w") as fh:
         fh.write("pc\texplained_variance_ratio\n")
-        for i, r in enumerate(model.explained_variance_ratio_):
-            fh.write(f"{pcs[i]}\t{fmt(r)}\n")
+        fh.writelines(f"{pcs[i]}\t{fmt(r)}\n" for i, r in enumerate(ratios))
 
 
 def main(argv=None) -> int:

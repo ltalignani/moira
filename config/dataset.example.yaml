@@ -20,6 +20,9 @@ genome:
   chromosomes:
     chr1: {type: autosome}
     chr2: {type: autosome}
+# inversions:       # declared inversion regions (1-based, inclusive): read by karyotyping, and left out of
+#                   # BayPass's Omega set by default; a name is used in file names (letters, digits, . _ -)
+#   - {name: 2La, chrom: chr2, start: 20524058, end: 42165532}
 species:            # no defaults: set what the enabled analyses need
   mutation_rate: 2.8e-9   # per site per generation (never per year)
   recombination_rate: 1.0e-8   # per base per generation; or a genetic map (read by phasing):
@@ -36,6 +39,13 @@ analyses: []        # e.g. [pca, localpca, fst, gone2]; optional module pong (wi
 # params:           # per-analysis parameters; the values shown are the defaults
 #                   # every analysis accepts use_mask: false (no callable mask; for analyses
 #                   # reading a filter profile of the same name, the profile's mask is off)
+#   karyotyping:    # optional module: per declared inversion, a PCA on the variants inside the region and
+#                   # PC1 split in 3 classes by k-means (k=3, exact, no seed): 0 and 2 homozygous (named by
+#                   # the PC1 side, low or high: PC1's sign does not say which carries the inversion), 1
+#                   # heterozygous. Table structure/karyotyping/karyotypes.tsv, one row per sample and
+#                   # inversion; without any inversion declared it warns and does nothing
+#     profile: pca          # filter profile read (as PCA)
+#     scaler: patterson
 #   localpca:       # lostruct is installed from GitHub on first use (needs network once)
 #     window_snps: 1000
 #     npc: 2                # components per window

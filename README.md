@@ -39,6 +39,12 @@ With a reference phase (trios, known haplotypes), a validation manifest entry
 `{analysis: phasing, class: B, kind: switch_error, reference: phase.vcf.gz}`
 adds the switch error rate of the phased stage per chromosome to
 `validation/report.tsv` (shared samples and sites only; never a failure).
+Inversions declared as regions (`inversions`: name, chrom, start, end) can be
+karyotyped by the optional module `karyotyping`: a PCA inside each region, then
+PC1 split in three classes by k-means (k=3), with no threshold set by hand. The
+per-sample table (`structure/karyotyping/karyotypes.tsv`) names the two
+homozygous classes by their PC1 side, since PC1's sign does not say which one
+carries the inversion.
 `species.mutation_rate` is per site per generation (never per year), shared by
 GONE2 and Stairway Plot 2; a value outside 1e-10 to 1e-7 draws a warning.
 

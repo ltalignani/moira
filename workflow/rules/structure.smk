@@ -3,6 +3,8 @@ from moira import admixture as moira_admixture
 from moira import localpca as moira_localpca
 from moira.plots import localpca as moira_localpca_plots
 from moira import pca as moira_pca
+from moira import karyotyping as moira_karyotyping
+from moira.plots import karyotyping as moira_karyotyping_plots
 
 PCA_DIR = RESULTS / "structure" / "pca"
 PCA_SCRIPT = Path(workflow.basedir) / "scripts" / "structure_pca.py"
@@ -70,6 +72,113 @@ rule structure_pca_figures:
     shell:
         "python {params.script:q} plot --config-json {params.cfg:q} --outdir {params.outdir:q} "
         "--colors {input.colors:q} --figdir {params.figdir:q} 2> {log:q}"
+
+
+# ---- Inversion karyotyping (optional module) ------------------------------------------
+# One PCA per declared inversion, inside its region, and PC1 split in 3 classes
+# (k-means, k=3); the per-sample karyotype table gathers every inversion.
+KARYO_DIR = RESULTS / "structure" / "karyotyping"
+KARYO_SCRIPT = Path(workflow.basedir) / "scripts" / "structure_karyotyping.py"
+KARYO_TABLE = KARYO_DIR / "karyotypes.tsv"
+KARYO_SETTINGS = moira_karyotyping.ANALYSIS.settings(config)
+KARYO_INVERSIONS = {}  # inversion name -> chromosome
+
+
+def karyotyping_dir(name):
+    """Results of one inversion (`name` may be the {inversion} wildcard)."""
+    return KARYO_DIR / "inversions" / str(name)
+
+
+def karyotyping_figures(name):
+    return figure_files(KARYO_DIR / "figures", [f"karyotyping_{w}_{name}" for w in moira_karyotyping_plots.FIGURES])
+
+
+if enable_analysis("karyotyping", moira_karyotyping):
+    KARYO_INVERSIONS = {inv["name"]: inv["chrom"] for inv in config.get("inversions") or []}
+    if KARYO_INVERSIONS:
+        KARYO_FIGURES = [f for n in KARYO_INVERSIONS for f in karyotyping_figures(n)]
+        TARGETS += [KARYO_TABLE, *KARYO_FIGURES]
+        dashboard_entry("karyotyping", "Inversion karyotyping", KARYO_FIGURES,
+                        [KARYO_TABLE, *(karyotyping_dir(n) / "pca_variance.tsv" for n in KARYO_INVERSIONS)],
+                        KARYO_SETTINGS)
+    else:
+        warn("karyotyping: no inversion declared (inversions); nothing to karyotype")
+KARYO_WILDCARD = "|".join(re.escape(n) for n in KARYO_INVERSIONS) or "(?!)"  # (?!): matches nothing
+
+
+rule structure_karyotyping_run:
+    input:
+        zarr=lambda wc: STAGES / "profile" / KARYO_SETTINGS["profile"] / f"{KARYO_INVERSIONS[wc.inversion]}.zarr",
+        samples=CHECK_DIR / "samples.tsv",
+    output:
+        table=karyotyping_dir("{inversion}") / "karyotypes.tsv",
+        variance=karyotyping_dir("{inversion}") / "pca_variance.tsv",
+    wildcard_constraints:
+        inversion=KARYO_WILDCARD,
+    params:
+        cfg=cfg_json("params", "inversions", analysis="karyotyping"),
+        script=KARYO_SCRIPT,
+        outdir=lambda wc: karyotyping_dir(wc.inversion),
+    log:
+        RESULTS / "logs" / "structure_karyotyping_run" / "{inversion}.log",
+    conda:
+        "../envs/python-popgen.yaml"
+    threads: 1
+    resources:
+        mem_mb=attempt_mem(4000),
+    benchmark:
+        RESULTS / "benchmarks" / "structure_karyotyping_run" / "{inversion}.tsv"
+    shell:
+        "python {params.script:q} run --config-json {params.cfg:q} --inversion {wildcards.inversion:q} "
+        "--zarr {input.zarr:q} --samples {input.samples:q} --outdir {params.outdir:q} 2> {log:q}"
+
+
+rule structure_karyotyping_table:
+    input:
+        lambda wc: [karyotyping_dir(n) / "karyotypes.tsv" for n in KARYO_INVERSIONS],
+    output:
+        KARYO_TABLE,
+    params:
+        script=STAGE_SCRIPT,
+    log:
+        RESULTS / "logs" / "structure_karyotyping_table.log",
+    conda:
+        "../envs/python-popgen.yaml"
+    threads: 1
+    resources:
+        mem_mb=attempt_mem(1000),
+    benchmark:
+        RESULTS / "benchmarks" / "structure_karyotyping_table.tsv"
+    shell:
+        "python {params.script:q} concat --parts {input:q} --out {output:q} 2> {log:q}"
+
+
+rule structure_karyotyping_figures:
+    input:
+        table=karyotyping_dir("{inversion}") / "karyotypes.tsv",
+        variance=karyotyping_dir("{inversion}") / "pca_variance.tsv",
+        colors=FIG_DIR / "colors.tsv",
+    output:
+        karyotyping_figures("{inversion}"),
+    wildcard_constraints:
+        inversion=KARYO_WILDCARD,
+    params:
+        cfg=cfg_json("figures"),
+        script=KARYO_SCRIPT,
+        outdir=lambda wc: karyotyping_dir(wc.inversion),
+        figdir=KARYO_DIR / "figures",
+    log:
+        RESULTS / "logs" / "structure_karyotyping_figures" / "{inversion}.log",
+    conda:
+        "../envs/python-popgen.yaml"
+    threads: 1
+    resources:
+        mem_mb=attempt_mem(2000),
+    benchmark:
+        RESULTS / "benchmarks" / "structure_karyotyping_figures" / "{inversion}.tsv"
+    shell:
+        "python {params.script:q} plot --config-json {params.cfg:q} --inversion {wildcards.inversion:q} "
+        "--outdir {params.outdir:q} --colors {input.colors:q} --figdir {params.figdir:q} 2> {log:q}"
 
 
 # ---- Local PCA (lostruct) -------------------------------------------------------------

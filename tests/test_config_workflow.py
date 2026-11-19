@@ -136,10 +136,10 @@ def test_secret_looking_value_is_rejected_without_being_echoed(run_snakemake, tm
 
 def test_enabled_analysis_without_rule_warns_instead_of_silently_doing_nothing(run_snakemake, tmp_path, base_cfg):
     cfg = copy.deepcopy(base_cfg)
-    cfg["analyses"] = ["karyotyping", "mcp_server"]
-    cfg["inversions"] = [{"name": "inv", "chrom": "chr1", "start": 1_000, "end": 5_000}]
+    cfg["analyses"] = ["ai_report", "mcp_server"]
+    cfg["ai"] = {"provider": "anthropic"}
     res = dry(run_snakemake, write_cfg(tmp_path, cfg))
     assert res.returncode == 0
     log = res.stdout + res.stderr
-    assert "'karyotyping' is enabled but has no rule yet" in log
+    assert "'ai_report' is enabled but has no rule yet" in log
     assert "'mcp_server' is enabled" not in log  # standalone: started on its own, not by the workflow

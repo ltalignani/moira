@@ -28,6 +28,14 @@ _Avoid_: site, cohort, sample list
 An ordered pair of population groups compared by an analysis, written A_vs_B; Moira runs all pairs of groups. A symmetric analysis (Fst) computes each pair once, as the contrast A_vs_B with A before B.
 _Avoid_: comparison, pair
 
+**Inversion**:
+A chromosomal inversion declared in the dataset config as a region (name, chromosome, start, end, inclusive); read by inversion karyotyping and left out of BayPass's shared covariance set by default.
+_Avoid_: inverted region, SV
+
+**Karyotype**:
+The arrangement a sample carries at one inversion, assigned by inversion karyotyping: one of three classes of PC1 inside the region (k-means, k=3), numbered by increasing PC1, 0 and 2 homozygous (named by their PC1 side, since PC1's sign does not say which carries the inversion), 1 heterozygous. The karyotype table holds one row per sample and inversion.
+_Avoid_: genotype (of the inversion), cluster
+
 **Sample metadata table**:
 The user-supplied tab-separated table, in the format of `samples.meta.txt`, that lists every sample with its attributes (population, location, coordinates, sex...) and from which population groups are derived.
 _Avoid_: sample list, metadata file

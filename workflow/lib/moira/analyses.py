@@ -34,12 +34,12 @@ CATEGORIES: dict[str, str] = {"structure": "Structure", "diversity": "Diversity"
 # Analyses that have rules in the workflow so far; enabling any other (bar a
 # standalone one) only warns.
 IMPLEMENTED: set[str] = {"pca", "localpca", "admixture", "pi_theta_tajima", "fst", "doubletons", "roh", "ld_decay", "pong", "gone2", "stairway_plot", "panmixia", "h12", "xpehh", "windowed_fst_dxy", "baypass",
-                        "selection_annotation", "phasing"}
+                        "selection_annotation", "phasing", "karyotyping"}
 
 ANALYSES: dict[str, dict] = {
     # structure
     "pca": {"category": "structure", "mask_scope": "global"},
-    "karyotyping": {"category": "structure", "mask_scope": "global", "needs": ["inversions"]},
+    "karyotyping": {"category": "structure", "mask_scope": "global"},  # no inversion declared: warns, runs nothing
     "localpca": {"category": "structure", "mask_scope": "global"},
     "admixture": {"category": "structure", "mask_scope": "global", "tools": ["admixture"]},
     "pong": {"category": "structure", "requires_analyses": ["admixture"], "rule_prefix": "structure_admixture_pong"},
