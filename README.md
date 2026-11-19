@@ -32,6 +32,9 @@ read. The two are refused together. Its genetic map is linear from a constant
 `species.recombination_rate`, or read from a file in Moira's format
 (`recombination_rate: {map: path}`, tab-separated `chrom pos cM`, see the config
 example).
+Its run summary (`prep/phasing/summary.tsv`, one row per chromosome) is the
+first entry of the dashboard's Selection section, and the dashboard names the
+haplotype source in its overview and on every haplotype-based analysis.
 `species.mutation_rate` is per site per generation (never per year), shared by
 GONE2 and Stairway Plot 2; a value outside 1e-10 to 1e-7 draws a warning.
 

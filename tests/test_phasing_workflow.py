@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from dashboard_support import entry_html, entry_order, notes, overview_value
 from moira.tables import read_tsv
 from phasing_support import CHROMS, FAKE, gts, unphased_copy
 
@@ -95,7 +96,7 @@ def test_phasing_without_a_haplotype_based_analysis_warns_and_does_not_run(run_s
     res, out = dry(run_snakemake, path)
     assert res.returncode == 0, out
     assert "no haplotype-based analysis" in out and "phasing not run" in out
-    assert "phasing_run" not in out
+    assert "phasing_run" not in out and "phasing_summary" not in out
 
 
 def test_phasing_takes_precedence_over_a_raw_vcf_declared_phased(run_snakemake, big, tmp_path):
@@ -170,7 +171,7 @@ def unphased(big, tmp_path_factory):
 @pytest.fixture(scope="module")
 def phased_run(run_snakemake, big, unphased, tmp_path_factory):
     tmp = tmp_path_factory.mktemp("phasing_run")
-    cfg, _ = make_cfg(tmp, big, analyses=("phasing", "h12", "xpehh"))
+    cfg, _ = make_cfg(tmp, big, analyses=("phasing", "h12", "xpehh"), dashboard=True)
     cfg["input"]["vcf"]["files"] = [str(unphased[0])]
     path = tmp / "cfg2.yaml"
     path.write_text(yaml.safe_dump(cfg))
@@ -230,6 +231,65 @@ def test_the_run_summary_counts_samples_sites_and_restored_calls(phased_run, unp
         restored = sum(1 for c, p, _i in missing if c == chrom and p in sites)
         assert int(row["missing_restored"]) == restored
         assert int(row["threads"]) == 1 and row["map"] == "constant rate 1e-08"
+
+
+def test_the_run_summary_table_has_one_row_per_phased_chromosome(phased_run, unphased):
+    cfg, stages = phased_run
+    _vcf, missing = unphased
+    rows = read_tsv(Path(cfg["paths"]["results"]) / cfg["dataset"]["name"] / "prep" / "phasing" / "summary.tsv")
+    assert [r["chrom"] for r in rows] == list(CHROMS)
+    assert list(rows[0]) == ["chrom", "samples", "sites", "missing_restored", "map", "seed", "threads",
+                             "seconds", "seed_disagreement"]
+    for r in rows:
+        sites = gts(stages / "biallelic" / f"{r['chrom']}.bcf")
+        assert (int(r["samples"]), int(r["sites"])) == (60, len(sites))
+        assert int(r["missing_restored"]) == sum(1 for c, p, _i in missing if c == r["chrom"] and p in sites)
+        assert (r["map"], r["threads"], r["seed_disagreement"]) == ("constant rate 1e-08", "1", "")
+        assert float(r["seconds"]) >= 0
+    assert len({r["seed"] for r in rows}) == len(CHROMS)  # one seed per chromosome
+
+
+def _page(cfg):
+    return (Path(cfg["paths"]["results"]) / cfg["dataset"]["name"] / "dashboard.html").read_text()
+
+
+def test_the_dashboard_shows_phasing_first_in_the_selection_section(phased_run):
+    cfg, _stages = phased_run
+    page = _page(cfg)
+    assert entry_order(page, "selection") == ["phasing", "h12", "xpehh"]
+    entry = entry_html(page, "phasing")
+    assert "prep/phasing/summary.tsv" in entry and "seed_disagreement" in entry
+    params = entry.split("Parameters used", 1)[1]
+    assert all(f"<td>{k}</td>" in params for k in ("threads", "ne", "pbwt_mac"))
+
+
+def test_the_dashboard_names_the_phased_stage_as_haplotype_source(phased_run):
+    cfg, _stages = phased_run
+    page = _page(cfg)
+    assert overview_value(page, "Haplotype source") == "phased stage (Moira's phasing)"
+    for analysis in ("h12", "xpehh"):
+        assert notes(page, analysis)[0] == "Haplotypes from: phased stage (Moira's phasing)", analysis
+
+
+def test_the_input_check_rows_about_the_raw_vcf_phase_are_named_so(phased_run):
+    cfg, _stages = phased_run
+    page = _page(cfg)
+    assert overview_value(page, "Raw VCF phase: declared") == "false"
+    assert overview_value(page, "Raw VCF phase: observed") == "unphased"
+    assert "Phasing: declared" not in page
+
+
+def test_the_dashboard_notes_that_phasing_overrides_a_raw_vcf_declared_phased(run_snakemake, big, tmp_path):
+    cfg, path = make_cfg(tmp_path, big, analyses=("phasing", "h12"), dashboard=True)
+    cfg["input"]["vcf"]["phased"] = True
+    path.write_text(yaml.safe_dump(cfg, sort_keys=False))
+    res = run_snakemake(path)
+    assert res.returncode == 0, res.stdout + res.stderr
+    page = _page(cfg)
+    assert overview_value(page, "Haplotype source") == "phased stage (Moira's phasing)"
+    first = notes(page, "h12")[0]
+    assert first.startswith("Haplotypes from: phased stage (Moira's phasing)")
+    assert "declared phased, is not used" in first
 
 
 def test_a_site_lost_by_shapeit5_fails_the_run(run_snakemake, big, unphased, tmp_path, monkeypatch):

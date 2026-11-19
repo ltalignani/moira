@@ -39,6 +39,7 @@ def dashboard_spec():
         "reference": config["input"]["reference"],
         "chromosomes": CHROMS,
         "groups": list(GROUPS),
+        "haplotype_source": moira_haplotypes.SOURCE_LABELS[HAPLOTYPE_SOURCE],
         "mask_dir": str(MASK_DIR) if DASHBOARD_MASKS else None,
         "entries": DASHBOARD,
         "optional": DASHBOARD_OPTIONAL,

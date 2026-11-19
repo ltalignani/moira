@@ -84,7 +84,7 @@ A rule that draws the standalone figures of one analysis; figures are never comp
 _Avoid_: artwork, composite figure
 
 **Dashboard**:
-The single offline results page of a dataset run: run overview, input check, callable mask, then one section per enabled analysis (its figures, result tables, parameters used and divergences), which each analysis declares next to its outputs.
+The single offline results page of a dataset run: run overview (with the haplotype source), input check, callable mask, then one section per analysis category holding an entry per enabled analysis (its figures, result tables, parameters used and divergences), which each analysis declares next to its outputs. A preparation step that ran (phasing) has its entry first in the section its registry entry names.
 _Avoid_: report (the AI report is a different thing), summary page
 
 **Manual stage**:

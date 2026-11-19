@@ -372,16 +372,12 @@ def haplotype_inputs(name, chroms):
     haplotypes; with the phased VCF, the minimum group size is checked again on the
     samples it holds and the chromosomes it lacks are left out."""
     min_size = config["min_group_size"]
+    note = moira_haplotypes.source_note(config)
     if HAPLOTYPE_SOURCE is None:
         warn(f"{name} needs a phased VCF (no input.phased_vcf and input.vcf.phased is false): skipped")
-        return HaplotypeInputs([], [], ["skipped: no phased VCF and the raw VCF is not declared phased"], [])
+        return HaplotypeInputs([], [], [note, "skipped: no phased VCF and the raw VCF is not declared phased"], [])
     if not FROM_PHASED_VCF:
         policy = moira_groups.group_policy(name, GROUPS, min_size)
-        note = "haplotypes: raw VCF (declared phased)"
-        if FROM_PHASED_STAGE:
-            note = "haplotypes: phased stage (Moira's phasing)" + (
-                " (the raw VCF, declared phased, is not used for haplotypes)" if config["input"]["vcf"]["phased"]
-                else "")
         return HaplotypeInputs([g for g in GROUPS if policy[g] != "skip"], chroms, [note], [])
     present = PHASED["groups"]
     policy = moira_groups.group_policy(name, present, min_size)
@@ -390,8 +386,6 @@ def haplotype_inputs(name, chroms):
             warn(f"{name}: group '{g}' has {len(present[g])} samples in the phased VCF (< {min_size}); skipped")
     kept = [c for c in chroms if c in PHASED["chroms"]]
     RECONCILED_CHROMS.update(kept)
-    note = "haplotypes: phased VCF" + (" (the raw VCF, declared phased, is not used for haplotypes)"
-                                       if config["input"]["vcf"]["phased"] else "")
     if kept:
         TARGETS.append(RECONCILIATION)
     return HaplotypeInputs([g for g in GROUPS if policy[g] != "skip"], kept,

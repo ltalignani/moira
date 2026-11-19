@@ -124,8 +124,8 @@ if enable_analysis("xpehh", moira_xpehh):
     dashboard_entry("xpehh", "XP-EHH (standardised over the genome)", XPEHH_FIGURES,
                     [*(XPEHH_DIR / f"{c}.xpehh.tsv" for c in XPEHH_CONTRASTS), *_hap.tables], _xpehh,
                     ["xpehh-standardization", "scikit-allel2-version"],
-                    ["A_vs_B: A is the first group in alphabetical order; XP-EHH > 0 means longer haplotypes in A",
-                     *_hap.notes])
+                    [*_hap.notes,
+                     "A_vs_B: A is the first group in alphabetical order; XP-EHH > 0 means longer haplotypes in A"])
 
 WINDOWED_DIR = RESULTS / "selection" / "windowed_fst_dxy"
 WINDOWED_SCRIPT = Path(workflow.basedir) / "scripts" / "selection_windowed_fst_dxy.py"

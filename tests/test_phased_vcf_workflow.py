@@ -16,6 +16,7 @@ import numpy as np
 import pytest
 import yaml
 
+from dashboard_support import notes, overview_value
 from moira.mask import load_bool_array, mask_bed
 from moira.tables import read_tsv
 
@@ -253,7 +254,10 @@ def test_input_check_report_and_dashboard_mention_the_phased_vcf(full, derived):
     assert section["missing_chromosomes"] == ["chr3"]
     assert section["samples_missing"] == list(DROPPED)
     page = (out / "dashboard.html").read_text()
-    assert "Phased VCF" in page and "haplotypes: phased VCF" in page
+    assert "Phased VCF" in page
+    assert overview_value(page, "Haplotype source") == "phased VCF"
+    for analysis in ("h12", "xpehh"):
+        assert notes(page, analysis)[0] == "Haplotypes from: phased VCF", analysis
     assert "reconciliation" in page
 
 

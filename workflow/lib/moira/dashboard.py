@@ -22,7 +22,7 @@ from pathlib import Path
 
 import yaml
 
-from .analyses import ANALYSES, CATEGORIES
+from .analyses import ANALYSES, CATEGORIES, dashboard_section
 from .figures import read_colors
 from .inputcheck import read_fai
 from .tables import read_tsv
@@ -220,7 +220,8 @@ def _value(v) -> str:
 def _overview(page: Page, spec: dict, report: dict, colors: dict, envs: list[Path]) -> None:
     page.add('<section id="overview"><h2>Run overview</h2>')
     page.table(["", ""], [["Dataset", spec["dataset"]], ["Global seed", spec["seed"]],
-                          ["Moira commit", spec["commit"]], ["Config digest (sha256)", spec["config_digest"]]],
+                          ["Moira commit", spec["commit"]], ["Config digest (sha256)", spec["config_digest"]],
+                          ["Haplotype source", spec["haplotype_source"]]],
                filterable=False)
     page.add("<h3>Groups</h3>")
     sizes = report.get("groups", {})
@@ -246,7 +247,7 @@ def _input_check(page: Page, report: dict) -> None:
     rows = [["Status", report.get("status", "")],
             *([f"Samples: {k.replace('_', ' ')}", _value(v)] for k, v in samples.items()),
             *([f"Sites: {k.replace('_', ' ')}", _value(v)] for k, v in (report.get("sites") or {}).items()),
-            *([f"Phasing: {k}", _value(v)] for k, v in (report.get("phasing") or {}).items()),
+            *([f"Raw VCF phase: {k}", _value(v)] for k, v in (report.get("phasing") or {}).items()),
             *([f"Phased VCF: {k.replace('_', ' ')}", ", ".join(v) or "none"]
               for k, v in (report.get("phased_vcf") or {}).items()),
             ["Minimum group size", report.get("min_group_size", "")],
@@ -311,7 +312,10 @@ def build(spec: dict, report_json: Path, colors_tsv: Path, envs: list[Path], out
     _input_check(page, report)
     _mask(page, spec)
     for cat, cat_title in CATEGORIES.items():
-        entries = [e for e in spec["entries"] if ANALYSES[e["analysis"]]["category"] == cat]
+        shown = [e for e in spec["entries"] if dashboard_section(e["analysis"]) == cat]
+        # preparation steps shown in this section (phasing) come before its analyses
+        entries = ([e for e in shown if ANALYSES[e["analysis"]]["category"] != cat]
+                   + [e for e in shown if ANALYSES[e["analysis"]]["category"] == cat])
         if not entries:
             continue
         page.add(f'<section class="category" id="cat-{cat}"><h2>{esc(cat_title)}</h2>')

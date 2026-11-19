@@ -8,6 +8,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from dashboard_support import notes, overview_value
+
 ANALYSES = ["pca", "fst", "pi_theta_tajima"]
 FIGDIRS = {"pca": "structure/pca/figures", "fst": "diversity/fst/figures",
            "pi_theta_tajima": "diversity/pi_theta_tajima/figures"}
@@ -161,3 +163,18 @@ def test_dashboard_can_be_switched_off(run_snakemake, synthetic, tmp_path):
     assert res.returncode == 0, res.stdout + res.stderr
     assert "structure_pca_run" in res.stdout
     assert not re.search(r"^\s*dashboard\b", res.stdout, re.MULTILINE)
+
+
+@pytest.mark.parametrize(("declared_phased", "source"), [
+    (True, "raw VCF (declared phased)"), (False, "none (haplotype-based analyses skipped)")])
+def test_the_haplotype_source_is_named_in_the_overview_and_on_h12(run_snakemake, synthetic, tmp_path,
+                                                                  declared_phased, source):
+    cfg, p = make_cfg(tmp_path, synthetic, analyses=["h12"], params={"h12": {"window_snps": 50}})
+    cfg["input"]["vcf"]["phased"] = declared_phased
+    p.write_text(yaml.safe_dump(cfg))
+    res = run_snakemake(p)
+    assert res.returncode == 0, res.stdout + res.stderr
+    page = (results(cfg) / "dashboard.html").read_text()
+    assert overview_value(page, "Haplotype source") == source
+    assert notes(page, "h12")[0] == f"Haplotypes from: {source}"
+    assert "phasing" not in re.findall(r'data-analysis="([^"]+)"', page)  # no entry when phasing is off

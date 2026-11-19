@@ -41,6 +41,21 @@ def source(cfg: dict) -> str | None:
     return "raw" if cfg["input"]["vcf"].get("phased") else None
 
 
+# How the dashboard names each haplotype source (overview row, note on each haplotype-based entry).
+SOURCE_LABELS = {"phased_stage": "phased stage (Moira's phasing)", "phased_vcf": "phased VCF",
+                 "raw": "raw VCF (declared phased)", None: "none (haplotype-based analyses skipped)"}
+
+
+def source_note(cfg: dict) -> str:
+    """The note at the top of every haplotype-based dashboard entry: the haplotype
+    source, and that the raw VCF is not used when declared phased but overridden."""
+    src = source(cfg)
+    note = f"Haplotypes from: {SOURCE_LABELS[src]}"
+    if src in ("phased_stage", "phased_vcf") and cfg["input"]["vcf"].get("phased"):
+        note += "; the raw VCF, declared phased, is not used for haplotypes"
+    return note
+
+
 # ---- reconciliation with the raw biallelic stage ------------------------------
 def reconcile(phased: Iterator[tuple], raw: Iterator[tuple], counts: dict) -> Iterator[bool]:
     """For each phased record (pos, ref, alt, ...), in position order: True when

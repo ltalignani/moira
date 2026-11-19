@@ -17,6 +17,8 @@ enabling it in `analyses` has no effect on a run.
 `category`: an analysis category (CATEGORIES), or PREPARATION for an optional
 module that produces a data stage rather than a result (phasing; no section of
 its own in the analysis categories).
+`dashboard_section`: for a PREPARATION module, the category whose dashboard
+section shows its entry (placed before the analyses of that category).
 `needs_haplotypes`: the analysis reads phased haplotypes (moira.haplotypes picks
 their source: the phased VCF or the phased stage, else the raw VCF declared
 phased, else skipped).
@@ -61,8 +63,8 @@ ANALYSES: dict[str, dict] = {
     "selection_annotation": {"category": "selection", "needs": ["input.annotation"],
                              "requires_any_analyses": ["h12", "xpehh", "baypass"]},
     # preparation
-    "phasing": {"category": PREPARATION, "species": ["recombination_rate"], "tools": ["shapeit5"],
-                "rule_prefix": "phasing"},
+    "phasing": {"category": PREPARATION, "dashboard_section": "selection", "species": ["recombination_rate"],
+                "tools": ["shapeit5"], "rule_prefix": "phasing"},
     # optional layers
     "ai_report": {"category": "ai", "needs": ["ai.provider"]},
     "mcp_server": {"category": "control", "standalone": True},
@@ -72,6 +74,12 @@ ANALYSES: dict[str, dict] = {
 # Startup check of a tool, when answering at all is not enough: the arguments it is
 # started with and the text its output must contain (default: no argument, any answer).
 TOOL_CHECKS: dict[str, tuple[list[str], str]] = {"shapeit5": (["--help"], "[SHAPEIT5]")}
+
+
+def dashboard_section(analysis: str) -> str | None:
+    """The category whose dashboard section shows the analysis' entry."""
+    spec = ANALYSES.get(analysis, {})
+    return spec.get("dashboard_section", spec.get("category"))
 
 
 def rule_prefix(analysis: str) -> str:

@@ -175,7 +175,9 @@ def restore_missing(before, after, counts: dict):
         raise OutputMismatch(f"{counts['sites'] + rest} sites before phasing, {counts['sites']} after")
 
 
-SUMMARY_COLUMNS = ["chrom", "samples", "sites", "missing_restored", "map", "seed", "threads", "seconds"]
+# seed_disagreement: empty until a seed check fills it
+SUMMARY_COLUMNS = ["chrom", "samples", "sites", "missing_restored", "map", "seed", "threads", "seconds",
+                   "seed_disagreement"]
 
 
 def _header(lines) -> list[str]:
@@ -245,7 +247,7 @@ def run(cfg: dict, binary: str, chrom: str, src: Path, out: Path, summary: Path,
         raw_out.unlink(missing_ok=True)
     row = {"chrom": chrom, "samples": len(names), "sites": counts["sites"],
            "missing_restored": counts["missing_restored"], "map": map_used, "seed": seed,
-           "threads": threads, "seconds": seconds}
+           "threads": threads, "seconds": seconds, "seed_disagreement": None}
     write_tsv(summary, SUMMARY_COLUMNS, [row])
     print(f"phased stage of {chrom}: " + ", ".join(f"{k} {row[k]}" for k in SUMMARY_COLUMNS[1:]), file=sys.stderr)
 

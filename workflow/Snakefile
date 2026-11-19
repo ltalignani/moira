@@ -86,12 +86,12 @@ def dashboard_entry(analysis, title, figures=(), tables=(), settings=None, diver
     (the PNG of each is embedded), its result tables, the parameters it used, the ids
     of the divergences-register entries that concern it and free notes. A declaration
     the dashboard could not show stops the workflow (rather than being dropped)."""
-    from moira.analyses import ANALYSES, CATEGORIES
+    from moira.analyses import CATEGORIES, dashboard_section
     from moira.dashboard import divergences as read_register
 
     problems = []
-    if ANALYSES.get(analysis, {}).get("category") not in CATEGORIES:
-        problems.append(f"'{analysis}' has no analysis category in moira.analyses")
+    if dashboard_section(analysis) not in CATEGORIES:
+        problems.append(f"'{analysis}' has no analysis category (or dashboard section) in moira.analyses")
     figures = [Path(f) for f in figures]
     pngs = [f for f in figures if f.suffix == ".png"]
     if config["dashboard"]:
