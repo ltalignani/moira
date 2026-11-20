@@ -5,6 +5,7 @@ import hashlib
 import subprocess
 
 from moira.analyses import ANALYSES as _ANALYSES, IMPLEMENTED as _IMPLEMENTED
+from moira.resources import attempt_mem
 
 DASHBOARD_HTML = RESULTS / "dashboard.html"
 # the callable-mask summary is shown only when an enabled analysis builds the mask
@@ -14,9 +15,11 @@ DASHBOARD_ENVS = sorted((Path(workflow.basedir) / "envs").glob("*.yaml"))
 # Optional sources, shown when their file exists. They are never required; one
 # that exists when the workflow starts is an input, so the page is rebuilt when
 # it appears or changes. The AI drafts (rules/ai.smk) are of kind AI_DRAFT, with their
-# provenance file; later sources (benchmark summary) add theirs.
+# provenance file. The benchmark summary is written at the end of a run, so the page
+# shows the previous runs' (rebuilt when the summary changes).
 DASHBOARD_OPTIONAL = [{"id": "validation", "title": "Validation report", "table": str(VAL_DIR / "report.tsv")},
-                      *AI_DASHBOARD]
+                      *AI_DASHBOARD,
+                      {"id": "benchmarks", "title": "Benchmark summary", "table": str(BENCH_SUMMARY)}]
 
 
 def moira_commit():

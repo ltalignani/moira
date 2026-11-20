@@ -5,6 +5,7 @@
 from moira import phasing as moira_phasing
 from moira.analyses import ANALYSES
 from moira.haplotypes import needs_haplotypes
+from moira.resources import attempt_mem
 
 PHASING_SCRIPT = Path(workflow.basedir) / "scripts" / "phasing.py"
 _phasing = moira_phasing.ANALYSIS.settings(config)

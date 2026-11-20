@@ -8,6 +8,7 @@ import os
 from moira import ai_report as moira_ai
 from moira.analyses import CATEGORIES as _CATEGORIES, OPTIONAL_LAYERS, dashboard_section as _dashboard_section
 from moira.dashboard import AI_DRAFT
+from moira.resources import attempt_mem
 
 AI_DIR = RESULTS / "ai_report"
 AI_SCRIPT = Path(workflow.basedir) / "scripts" / "ai_report.py"

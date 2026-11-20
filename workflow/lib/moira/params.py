@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .config import ConfigError
+from .resources import MAX_ATTEMPTS
 
 
 @dataclass(frozen=True)
@@ -46,7 +47,8 @@ def problems(cfg: dict, analysis: str, s: dict, positive: tuple = (), non_negati
              fractions: dict | None = None, region_set: bool = True) -> list[str]:
     """Shared checks: chromosomes and (for analyses that read one) the region set
     exist, integers are positive (or non-negative), fractions lie in their
-    interval {key: (low_open, high, high_closed)}."""
+    interval {key: (low_open, high, high_closed)}, retries (when the analysis has
+    them) leave at most MAX_ATTEMPTS attempts."""
     out = []
     for key in positive:
         if not _is_int(s[key]) or s[key] < 1:
@@ -54,6 +56,9 @@ def problems(cfg: dict, analysis: str, s: dict, positive: tuple = (), non_negati
     for key in non_negative:
         if not _is_int(s[key]) or s[key] < 0:
             out.append(f"params.{analysis}.{key}: must be an integer >= 0 (got {s[key]!r})")
+    if "retries" in s and not (_is_int(s["retries"]) and 0 <= s["retries"] < MAX_ATTEMPTS):
+        out.append(f"params.{analysis}.retries: must be an integer from 0 to {MAX_ATTEMPTS - 1} "
+                   f"({MAX_ATTEMPTS} attempts at most, as every job) (got {s['retries']!r})")
     for key, (low, high, closed) in (fractions or {}).items():
         v = s[key]
         ok = isinstance(v, (int, float)) and not isinstance(v, bool) and low < v and (v <= high if closed else v < high)

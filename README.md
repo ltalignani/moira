@@ -56,6 +56,30 @@ the divergences register that concern it. It may hold sample identifiers: keep
 it local. `dashboard: false` turns it off. An analysis appears in it by
 declaring its section with `dashboard_entry(...)` next to its targets.
 
+## Resources and benchmark summary
+
+Every rule declares its threads and memory and writes a benchmark of each job
+under `results/<dataset>/benchmarks/`. At the end of each run, failed or not,
+`results/<dataset>/benchmark_summary.tsv` gathers them per rule: jobs, runtime
+(total, median, max), the largest memory used (`max_rss_mb`; jobs too short to be
+sampled have none, counted in `rss_measured`), CPU time and load, next to the
+threads and first-attempt memory the rule asks for. The dashboard shows it from
+the next run. To retune a rule, set it in the config without editing the rule:
+
+```yaml
+resources:
+  rules:
+    structure_pca_run: {threads: 2, mem_mb: 16000}
+```
+
+The local profile gives each job 5 attempts (4 retries); memory grows with each
+attempt (the first attempt's value times the attempt number), so a job that fails
+for lack of memory is retried with more. Snakemake cannot tell a lack of memory
+from another failure: any failed job is retried. GONE2, ADMIXTURE and Stairway
+Plot runs set their own `retries` (default 4, at most 4). Snakemake writes no
+benchmark for a failed attempt, so the summary shows a retried job's successful
+attempt only; a job that ran out of memory is found in its log.
+
 ## AI report
 
 The optional module `ai_report` asks an AI provider for a draft text per

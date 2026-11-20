@@ -44,7 +44,7 @@ from .tables import read_tsv, write_tsv
 
 DEFAULTS = {"projection": None, "pct_training": 0.67, "ninput": 200, "nrand": None, "smallest_bin": 1,
             "largest_bin": None, "theta_upper_bound": 0.2, "dimension_factor": 2000,
-            "min_success_fraction": 0.9, "retries": 5, "time_scale": "log", "archive": None,
+            "min_success_fraction": 0.9, "retries": 4, "time_scale": "log", "archive": None,
             "install_dir": None}
 ANALYSIS = params.Analysis("stairway_plot", DEFAULTS)
 
@@ -73,7 +73,6 @@ def _is_int(x) -> bool:
 def validate(cfg: dict) -> None:
     s = ANALYSIS.settings(cfg)
     found = ANALYSIS.problems(cfg, positive=("ninput", "smallest_bin", "dimension_factor"),
-                              non_negative=("retries",),
                               fractions={"pct_training": (0, 1, False), "min_success_fraction": (0, 1, True)})
     p = s["projection"]
     if p is not None and (not _is_int(p) or p < MIN_PROJECTION):

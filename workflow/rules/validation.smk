@@ -3,6 +3,8 @@
 # when a class A check fails. A switch_error entry reads the phased stage.
 import yaml
 
+from moira.resources import attempt_mem
+
 VAL_DIR = RESULTS / "validation"
 _manifest = (config.get("validation") or {}).get("manifest")
 _entries = []

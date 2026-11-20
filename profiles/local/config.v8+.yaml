@@ -1,9 +1,10 @@
 # Local single-machine profile: 28 cores, conda environments, keep going on
-# failures, 5 retries with memory growing per attempt (mem_mb x attempt).
+# failures, 5 attempts per job (4 retries) with memory growing per attempt
+# (mem_mb x attempt).
 cores: 28
 software-deployment-method: conda
 keep-going: true
-restart-times: 5
+restart-times: 4
 resources:
   mem_mb: 230000
 default-resources:

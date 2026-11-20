@@ -5,6 +5,7 @@ import shlex
 from moira import gone2 as moira_gone2
 from moira import panmixia as moira_panmixia
 from moira import stairway as moira_stairway
+from moira.resources import attempt_mem
 
 GONE2_DIR = RESULTS / "demography" / "gone2"
 GONE2_ROBUSTNESS = GONE2_DIR / "gone2_robustness.tsv"

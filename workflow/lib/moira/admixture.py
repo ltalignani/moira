@@ -26,7 +26,7 @@ from .seeds import derive_seed, global_seed
 from .stages import regions_option
 
 DEFAULTS = {"profile": "admixture", "subsets": 10, "subset_size": 100_000, "replicates": 10,
-            "k_min": 1, "k_max": 5, "min_success_fraction": 0.9, "retries": 5}
+            "k_min": 1, "k_max": 5, "min_success_fraction": 0.9, "retries": 4}
 
 
 ANALYSIS = params.Analysis("admixture", DEFAULTS)
@@ -60,7 +60,7 @@ def validate(cfg: dict) -> None:
     s = ANALYSIS.settings(cfg)
     found = ANALYSIS.problems(cfg,
                               positive=("subsets", "subset_size", "replicates", "k_min", "k_max"),
-                              non_negative=("retries",), fractions={"min_success_fraction": (0, 1, True)})
+                              fractions={"min_success_fraction": (0, 1, True)})
     ks_valid = all(params._is_int(s[k]) and s[k] >= 1 for k in ("k_min", "k_max"))
     if ks_valid and s["k_min"] > s["k_max"]:
         found.append(f"params.admixture: k_min ({s['k_min']}) is larger than k_max ({s['k_max']})")

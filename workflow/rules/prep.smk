@@ -5,6 +5,7 @@ import shlex
 from typing import NamedTuple
 
 from moira import haplotypes as moira_haplotypes
+from moira.resources import attempt_mem
 
 CHECK_DIR = RESULTS / "prep" / "input_check"
 

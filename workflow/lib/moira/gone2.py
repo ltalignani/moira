@@ -42,7 +42,7 @@ from .tables import read_tsv, write_tsv
 
 DEFAULTS = {"genotype_type": 0, "snps": 1_000_000, "maf": None, "structure": False, "threads": 4,
             "uncertainty": "bootstrap", "runs": 30, "bootstrap_replicates": 100, "point_runs": 10,
-            "block_size": None, "min_success_fraction": 0.9, "retries": 5, "g_thresholds": [10, 100]}
+            "block_size": None, "min_success_fraction": 0.9, "retries": 4, "g_thresholds": [10, 100]}
 UNCERTAINTY = ("bootstrap", "runs")
 GENOTYPE_TYPES = {0: "unphased diploids", 1: "haploids", 2: "phased diploids", 3: "low-coverage"}
 MIN_CHROMOSOME_CM = 20.0  # GONE2 stops on any chromosome spanning less
@@ -63,7 +63,7 @@ ANALYSIS = params.Analysis("gone2", DEFAULTS)
 def validate(cfg: dict) -> None:
     s = ANALYSIS.settings(cfg)
     found = ANALYSIS.problems(cfg, positive=("snps", "threads", "runs", "bootstrap_replicates", "point_runs"),
-                              non_negative=("retries",), fractions={"min_success_fraction": (0, 1, True)})
+                              fractions={"min_success_fraction": (0, 1, True)})
     if s["uncertainty"] not in UNCERTAINTY:
         found.append(f"params.gone2.uncertainty must be one of {', '.join(UNCERTAINTY)}, not {s['uncertainty']!r}")
     size = s["block_size"]

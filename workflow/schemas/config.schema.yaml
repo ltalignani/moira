@@ -167,7 +167,20 @@ properties:
       shape_by: {type: string, minLength: 1}
       labels: {type: object, additionalProperties: {type: string}}
       colors: {type: object, additionalProperties: {type: string}}
-  resources: {type: object}
+  resources:
+    type: object
+    additionalProperties: false
+    properties:
+      disk_estimate_factor: {type: number, exclusiveMinimum: 0, default: 2.0}
+      rules:
+        type: object
+        additionalProperties:
+          type: object
+          additionalProperties: false
+          minProperties: 1
+          properties:
+            threads: {type: integer, minimum: 1}
+            mem_mb: {type: integer, minimum: 1}
   validation:
     type: object
     additionalProperties: false

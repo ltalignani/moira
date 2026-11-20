@@ -5,6 +5,7 @@ from moira.plots import localpca as moira_localpca_plots
 from moira import pca as moira_pca
 from moira import karyotyping as moira_karyotyping
 from moira.plots import karyotyping as moira_karyotyping_plots
+from moira.resources import attempt_mem
 
 PCA_DIR = RESULTS / "structure" / "pca"
 PCA_SCRIPT = Path(workflow.basedir) / "scripts" / "structure_pca.py"

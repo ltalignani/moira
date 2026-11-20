@@ -3,6 +3,7 @@
 # (outliers, nearest genes from snpEff, gene lists).
 from moira import h12 as moira_h12
 from moira.figures import figure_name
+from moira.resources import attempt_mem
 
 H12_DIR = RESULTS / "selection" / "h12"
 H12_SCRIPT = Path(workflow.basedir) / "scripts" / "selection_h12.py"

@@ -1,4 +1,6 @@
 # Shared figure foundations: one group-to-colour mapping per dataset, written once.
+from moira.resources import attempt_mem
+
 FIG_DIR = RESULTS / "figures"
 # every figure is saved in the configured formats plus its data table (csv)
 FIG_FORMATS = (config.get("figures") or {}).get("formats", ["png", "pdf"]) + ["csv"]

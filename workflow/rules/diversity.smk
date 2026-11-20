@@ -4,6 +4,7 @@ import re
 import shlex
 
 from moira.mask import mask_path, use_mask
+from moira.resources import attempt_mem
 
 PTT_DIR = RESULTS / "diversity" / "pi_theta_tajima"
 PTT_SCRIPT = Path(workflow.basedir) / "scripts" / "diversity_pi_theta_tajima.py"

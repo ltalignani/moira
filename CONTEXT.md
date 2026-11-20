@@ -92,7 +92,7 @@ A rule that draws the standalone figures of one analysis; figures are never comp
 _Avoid_: artwork, composite figure
 
 **Dashboard**:
-The single offline results page of a dataset run: run overview (with the haplotype source), input check, callable mask, then one section per analysis category holding an entry per enabled analysis (its figures, result tables, parameters used and divergences), which each analysis declares next to its outputs. A preparation step that ran (phasing) has its entry first in the section its registry entry names.
+The single offline results page of a dataset run: run overview (with the haplotype source), input check, callable mask, then one section per analysis category holding an entry per enabled analysis (its figures, result tables, parameters used and divergences), which each analysis declares next to its outputs. A preparation step that ran (phasing) has its entry first in the section its registry entry names. Optional sources (validation report, AI drafts, benchmark summary) are shown when present.
 _Avoid_: report (the AI report is a different thing), summary page
 
 **Manual stage**:
@@ -134,6 +134,10 @@ _Avoid_: confidence score, quality index
 **Panmixia test**:
 Whether two population groups behave as one randomly mating population: their joint site frequency spectrum is compared with its panmictic expectation, and the observed difference with the differences obtained after permuting the group labels of their individuals.
 _Avoid_: dadi test, structure test
+
+**Benchmark summary**:
+The runtime and memory of every job so far, per rule, next to the threads and memory each rule asks for, written at the end of each run to retune the resource defaults (`resources.rules`).
+_Avoid_: profiling report, resource report
 
 **Tool family**:
 A group of tools sharing one conda environment (Python popgen, R popgen, command-line binaries).

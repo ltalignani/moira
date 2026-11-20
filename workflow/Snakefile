@@ -72,6 +72,8 @@ def cfg_json(*keys, analysis=None):
 
 RESULTS = Path(config["paths"]["results"]) / config["dataset"]["name"]
 SCRATCH = Path(config["paths"]["scratch"]) / config["dataset"]["name"]
+BENCH_DIR = RESULTS / "benchmarks"  # every rule writes its jobs' benchmarks here
+BENCH_SUMMARY = RESULTS / "benchmark_summary.tsv"  # written at the end of each run (below)
 
 
 TARGETS = []
@@ -105,11 +107,6 @@ def dashboard_entry(analysis, title, figures=(), tables=(), settings=None, diver
         "figures": [str(f) for f in pngs],
         "tables": [str(t) for t in tables], "settings": settings or {},
         "divergences": list(divergences), "notes": list(notes)})
-
-
-def attempt_mem(mb):
-    """Memory request growing with each retry: `mb` MB times the attempt number."""
-    return lambda wildcards, attempt: mb * attempt
 
 
 def enable_analysis(name, analysis_module):
@@ -152,3 +149,31 @@ rule all:
     input:
         CHECK_DIR / "report.json",
         TARGETS,
+
+
+# --- resources and benchmark summary (after every rule is read) ----------------
+from moira import benchmarks as moira_benchmarks, resources as moira_resources  # noqa: E402
+
+try:
+    moira_resources.apply_overrides(workflow.rules, config)
+except moira_config.ConfigError as exc:
+    raise WorkflowError(str(exc))
+
+
+def write_benchmark_summary():
+    """Benchmarks of every job so far, per rule, next to what each rule asks for.
+    Left out: the dashboard's own benchmark (it would change the summary on every
+    rebuild of the page, which would rebuild the page again)."""
+    try:
+        moira_benchmarks.write_summary(
+            BENCH_SUMMARY, moira_benchmarks.workflow_summary(workflow.rules, BENCH_DIR, leave_out=("dashboard",)))
+    except Exception as exc:  # noqa: BLE001 -- an end-of-run hook must never hide how the run ended
+        logger.warning(f"benchmark summary not written: {exc}")
+
+
+onsuccess:
+    write_benchmark_summary()
+
+
+onerror:
+    write_benchmark_summary()
