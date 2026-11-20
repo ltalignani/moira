@@ -1,0 +1,106 @@
+%% Moira's metro map (nf-metro 2.1.0). Regenerate the images after any edit:
+%%   docs/images/render_metro_map.sh   (tests/test_metro_map.py checks the renders are current)
+%% Analysis stations are named by their registry name (workflow/lib/moira/analyses.py);
+%% one line per analysis category, a dashed _opt line for its optional modules.
+%%metro title: Moira
+%%metro legend: bottom
+%%metro section_x_gap: 70
+%%metro line: structure | Structure | #0072B2
+%%metro line: structure_opt | Structure (optional modules) | #0072B2 | dashed
+%%metro line: diversity | Diversity | #E69F00
+%%metro line: demography | Demography | #009E73
+%%metro line: selection | Selection | #CC79A7
+%%metro line: selection_opt | Selection (optional modules) | #CC79A7 | dashed
+%%metro off_track: sample_metadata, phased_vcf, genetic_map, annotation, inversions
+
+graph LR
+    subgraph prep [Preparation]
+    raw_vcf["Raw VCF"]
+    sample_metadata["Sample metadata"]
+    input_check["Input check"]
+    callable_mask["Callable mask"]
+    filtered_bcf["Filtered BCF\n(data stage)"]
+    group_subsets["Per-group VCF\n(data stage)"]
+    end
+    subgraph structure_s [Structure]
+    plink["PLINK\n(data stage)"]
+    zarr["Zarr\n(data stage)"]
+    pca["PCA\nscikit-allel"]
+    localpca["Local PCA\nlostruct"]
+    admixture["ADMIXTURE"]
+    pong["pong"]
+    karyotyping["Inversion\nkaryotyping"]
+    inversions["Inversions"]
+    end
+    subgraph diversity_s [Diversity]
+    pi_theta_tajima["Pi, theta,\nTajima's D"]
+    fst["Fst (Hudson)"]
+    doubletons["Doubleton\nsharing"]
+    roh["ROH, FROH"]
+    ld_decay["LD decay"]
+    end
+    subgraph demography_s [Demography]
+    gone2["GONE2"]
+    stairway_plot["Stairway Plot 2"]
+    panmixia["Panmixia test"]
+    end
+    subgraph selection_s [Selection]
+    phased_vcf["Phased VCF"]
+    genetic_map["Genetic map"]
+    annotation["Annotation (GFF)"]
+    phasing["Phasing\nSHAPEIT5"]
+    phased_stage["Phased stage\n(data stage)"]
+    h12["H12"]
+    xpehh["XP-EHH"]
+    windowed_fst_dxy["Windowed\nFst, Dxy"]
+    baypass["BayPass"]
+    selection_annotation["Outlier genes\nsnpEff"]
+    end
+    subgraph report_s [Report]
+    dashboard["Dashboard"]
+    end
+
+    raw_vcf -->|structure,diversity,demography,selection| input_check
+    sample_metadata -->|structure,diversity,demography,selection| input_check
+    input_check -->|structure,diversity,demography,selection| callable_mask
+    callable_mask -->|structure,diversity,demography,selection| filtered_bcf
+    filtered_bcf -->|structure| zarr
+    zarr -->|structure| pca
+    pca -->|structure| localpca
+    localpca -->|structure| plink
+    plink -->|structure| admixture
+    admixture -->|structure| dashboard
+    admixture -->|structure_opt| pong
+    pong -->|structure_opt| dashboard
+    %% drawn from PCA for the layout only: karyotyping runs its own PCA on each inversion's region of the zarr stage
+    pca -->|structure_opt| karyotyping
+    inversions -->|structure_opt| karyotyping
+    karyotyping -->|structure_opt| dashboard
+    filtered_bcf -->|diversity| group_subsets
+    group_subsets -->|diversity| pi_theta_tajima
+    pi_theta_tajima -->|diversity| fst
+    fst -->|diversity| doubletons
+    doubletons -->|diversity| roh
+    roh -->|diversity| ld_decay
+    ld_decay -->|diversity| dashboard
+    group_subsets -->|demography| gone2
+    gone2 -->|demography| stairway_plot
+    stairway_plot -->|demography| panmixia
+    panmixia -->|demography| dashboard
+    filtered_bcf -->|selection_opt| phasing
+    genetic_map -->|selection_opt| phasing
+    phasing -->|selection_opt| phased_stage
+    phased_stage -->|selection_opt| h12
+    phased_stage -->|selection_opt| xpehh
+    filtered_bcf -->|selection| h12
+    phased_vcf -->|selection| h12
+    phased_vcf -->|selection| xpehh
+    h12 -->|selection| xpehh
+    xpehh -->|selection| windowed_fst_dxy
+    windowed_fst_dxy -->|selection| baypass
+    baypass -->|selection| dashboard
+    h12 -->|selection_opt| selection_annotation
+    xpehh -->|selection_opt| selection_annotation
+    baypass -->|selection_opt| selection_annotation
+    annotation -->|selection_opt| selection_annotation
+    selection_annotation -->|selection_opt| dashboard

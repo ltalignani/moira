@@ -147,6 +147,10 @@ _Avoid_: launcher, wrapper, submit script
 A check the run script makes before Snakemake starts, on what Moira's own config check cannot see (the workflow manager and conda, their environments, a leftover lock, the config files being there, an AI key); everything about the config and inputs is left to Moira's config check, through a dry run.
 _Avoid_: input check (that is the check of the raw VCF and sample metadata, a step of the run), sanity check
 
+**Metro map**:
+The drawing of Moira as a transit map, in the README: one line per analysis category, a station per analysis, per data stage and per input, optional modules on dashed lines; it describes the pipeline, not one run.
+_Avoid_: DAG, rule graph (Snakemake's graph of rules), workflow diagram
+
 **Tool family**:
 A group of tools sharing one conda environment (Python popgen, R popgen, command-line binaries).
 _Avoid_: env, dependency set

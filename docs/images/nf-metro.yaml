@@ -1,0 +1,8 @@
+# Environment that renders the metro map (docs/images/render_metro_map.sh); not a
+# workflow environment, so kept out of workflow/envs/.
+#   conda env create -f docs/images/nf-metro.yaml
+name: moira-nf-metro
+channels: [conda-forge, bioconda]
+dependencies:
+  - python=3.12
+  - nf-metro=2.1.0

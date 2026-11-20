@@ -9,6 +9,22 @@ demographic history, selection) on any species and set of populations, from a
 raw all-sites VCF plus a sample metadata table. See `CONTEXT.md` for the
 vocabulary and `.scratch/moira-pipeline/PRD.md` for the full specification.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/moira_metro_map_dark.png">
+  <img alt="Metro map of Moira: preparation, then one line per analysis category (structure, diversity, demography, selection) to the dashboard" src="docs/images/moira_metro_map_light.png">
+</picture>
+
+Each numbered section is a step; each coloured line is an analysis category,
+dashed where it serves the optional modules, and the optional inputs (phased VCF,
+genetic map, annotation, inversions) sit in the section that reads them. Along a
+line, stations are the analyses of that category in a row, not a chain: each
+starts from the data stages. The real dependencies between analyses are: phasing
+(or a phased VCF) to H12 and XP-EHH, through the phased stage; H12, XP-EHH and
+BayPass to the outlier genes; ADMIXTURE to pong. The AI report, the validation
+report and the benchmark summary are not drawn. Source: `docs/images/moira_metro_map.mmd`; regenerate the
+images with `docs/images/render_metro_map.sh` (nf-metro, environment in
+`docs/images/nf-metro.yaml`).
+
 ## Run
 
 Create the Snakemake environment once (`conda env create -f
