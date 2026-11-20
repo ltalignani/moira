@@ -11,6 +11,34 @@ vocabulary and `.scratch/moira-pipeline/PRD.md` for the full specification.
 
 ## Run
 
+Create the Snakemake environment once (`conda env create -f
+workflow/envs/snakemake.yaml`, named `moira-snakemake`), then run a dataset with
+the run script, from the folder the config's relative paths start from:
+
+```
+./run_moira.sh config/<dataset>.yaml              # add --dry-run to only check
+./run_moira.sh config/<dataset>.yaml --target validate
+./run_moira.sh config/<dataset>.yaml -- --forcerun structure_pca_run
+```
+
+It checks the machine first (Snakemake 9 or later, conda, whether the tool
+families' conda environments are built, a leftover lock, the AI key when
+`ai_report` is enabled, graphviz), then runs a dry run as the config check and
+stops on its error. Otherwise it runs Snakemake with the local profile on all
+logical cores and 90% of the RAM (`--cores`, `--mem-mb` to change), adding
+`config/local.yaml` when it exists; on macOS the machine is kept awake during the
+run. It never removes a lock by itself: `--unlock` removes a leftover one, never
+one of a run still going. `--create-envs` only builds the conda environments. The
+end-of-run report gives the duration, the outcome (with each failed job and its
+log), the dashboard, benchmark summary and validation report, the run's
+warnings, and the rule graph when graphviz is installed. Everything it prints is
+also in `results/<dataset>/logs/run_<time>.log`. The script does not detach from
+the terminal: for long runs, start it in `tmux` or `screen` (or with `nohup`).
+`./run_moira.sh --help` lists the options. It needs bash 4.4 or later (on macOS,
+`brew install bash`; the system's `/bin/bash` is 3.2).
+
+Snakemake can also be run directly:
+
 ```
 snakemake --snakefile workflow/Snakefile --profile profiles/local \
     --configfile config/<dataset>.yaml config/local.yaml
@@ -115,8 +143,8 @@ the length of each (a draft cut at that length fails rather than being kept).
 `workflow/scripts/moira_mcp.py` is an MCP server (stdio) through which Claude can
 inspect Moira for one dataset: validate the config, dry-run a target, list the
 analyses and their state, list and read the logs, read the validation report.
-It needs the MCP Python SDK in the Snakemake environment
-(`pip install mcp==2.3.0` in `moira-snakemake`). Register it in Claude Code from
+It needs the MCP Python SDK in the Snakemake environment (included in
+`workflow/envs/snakemake.yaml`). Register it in Claude Code from
 the directory you run Moira in, with the dataset's config files:
 
 ```

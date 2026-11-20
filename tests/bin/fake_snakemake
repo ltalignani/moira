@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# Stand-in for snakemake in the run script tests. Records every call (one line of
+# arguments in $FAKE_SMK_RECORD) and plays what the tests set:
+#   FAKE_SMK_VERSION     printed by --version (default 9.27.1)
+#   FAKE_SMK_ENV_BUILT   --list-conda-envs: "yes" if the listed environment is built
+#   FAKE_SMK_DRYRUN_FAIL a dry run fails with a Moira config error
+#   FAKE_SMK_RUN_FAIL    the run fails, with "Error in rule" blocks (one repeated by a retry)
+#   FAKE_SMK_RUN_SLEEP   the run lasts N seconds (to be interrupted)
+#   FAKE_SMK_LIST_FAIL   --list-conda-envs fails
+#   --fake-sleep N       stay alive N seconds (a Snakemake process still running)
+set -u
+[[ -n "${FAKE_SMK_RECORD:-}" ]] && echo "$*" >> "$FAKE_SMK_RECORD"
+args=" $* "
+if [[ "${1:-}" == "--fake-sleep" ]]; then sleep "$2"; exit 0; fi
+if [[ "$args" == *" --version "* ]]; then echo "${FAKE_SMK_VERSION:-9.27.1}"; exit 0; fi
+if [[ "$args" == *" --list-conda-envs "* ]]; then
+    if [[ -n "${FAKE_SMK_LIST_FAIL:-}" ]]; then echo "WorkflowError: invalid config"; exit 1; fi
+    echo "Moira warning: listed while reading the workflow"
+    echo "Building DAG of jobs..."
+    printf 'environment\tcontainer\tlocation\n'
+    printf 'workflow/envs/python-popgen.yaml\t\t.snakemake/conda/abc123_\n'
+    if [[ "${FAKE_SMK_ENV_BUILT:-}" == "yes" ]]; then mkdir -p .snakemake/conda/abc123_; fi
+    exit 0
+fi
+if [[ "$args" == *" --unlock "* ]]; then
+    rm -f .snakemake/locks/*
+    echo "Unlocking working directory."
+    exit 0
+fi
+if [[ "$args" == *" --rulegraph "* ]]; then echo "digraph snakemake_dag { }"; exit 0; fi
+if [[ "$args" == *" --conda-create-envs-only "* ]]; then echo "Creating conda environment workflow/envs/python-popgen.yaml..."; exit 0; fi
+if [[ "$args" == *" --dry-run "* ]]; then
+    if [[ -n "${FAKE_SMK_DRYRUN_FAIL:-}" ]]; then
+        echo "WorkflowError in file \"workflow/Snakefile\", line 18:"
+        echo "Invalid Moira configuration:"
+        echo "  - species.mutation_rate: required field is missing"
+        exit 1
+    fi
+    echo "Moira warning: group popC has 6 samples"
+    echo "Building DAG of jobs..."
+    printf 'Job stats:\njob                  count\n-----------------  -------\nstructure_pca_run        1\nall                      1\ntotal                    2\n\n'
+    echo "This was a dry-run (flag -n). The order of jobs does not reflect the order of execution."
+    exit 0
+fi
+# the run
+echo "Moira warning: group popC has 6 samples"
+if [[ -n "${FAKE_SMK_RUN_SLEEP:-}" ]]; then sleep "$FAKE_SMK_RUN_SLEEP"; fi
+if [[ -n "${FAKE_SMK_RUN_FAIL:-}" ]]; then
+    for attempt in 1 2; do
+        printf 'Error in rule structure_pca_run:\n    message: None\n    jobid: 3\n    output: r/x/structure/pca/pca_coords.tsv\n    log: r/x/logs/structure_pca_run.log (check log file(s) for error details)\n    shell:\n        python pca.py\n        (command exited with non-zero exit code)\n'
+    done
+    printf 'Error in rule diversity_fst_compute:\n    message: None\n    jobid: 7\n    log: r/x/logs/diversity_fst_compute/chr1.log (check log file(s) for error details)\n'
+    echo "Exiting because a job execution failed. Look above for error messages"
+    exit 1
+fi
+echo "Finished jobid: 0 (Rule: all)"
+exit 0

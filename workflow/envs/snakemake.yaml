@@ -1,0 +1,13 @@
+# The environment Snakemake itself runs in (not a rule's): the run script
+# (run_moira.sh) looks for it under the name moira-snakemake.
+#   conda env create -f workflow/envs/snakemake.yaml
+name: moira-snakemake
+channels: [conda-forge, bioconda]
+dependencies:
+  - python=3.14
+  - snakemake=9.27.1
+  - pyyaml
+  - jsonschema
+  - pip
+  - pip:
+      - mcp==2.3.0  # MCP server (workflow/scripts/moira_mcp.py)

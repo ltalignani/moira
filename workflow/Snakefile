@@ -41,7 +41,9 @@ RUN_WARNINGS = []  # warnings of this run, shown in the dashboard too
 
 
 def warn(msg):
-    logger.warning(msg)
+    """A warning of this run: in Snakemake's output with a prefix the run script
+    picks out (run_moira.sh), and in the dashboard as it is."""
+    logger.warning(f"Moira warning: {msg}")
     RUN_WARNINGS.append(msg)
 
 
@@ -168,7 +170,7 @@ def write_benchmark_summary():
         moira_benchmarks.write_summary(
             BENCH_SUMMARY, moira_benchmarks.workflow_summary(workflow.rules, BENCH_DIR, leave_out=("dashboard",)))
     except Exception as exc:  # noqa: BLE001 -- an end-of-run hook must never hide how the run ended
-        logger.warning(f"benchmark summary not written: {exc}")
+        warn(f"benchmark summary not written: {exc}")
 
 
 onsuccess:

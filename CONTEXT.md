@@ -139,6 +139,14 @@ _Avoid_: dadi test, structure test
 The runtime and memory of every job so far, per rule, next to the threads and memory each rule asks for, written at the end of each run to retune the resource defaults (`resources.rules`).
 _Avoid_: profiling report, resource report
 
+**Run script**:
+The single entry point a researcher starts on their own machine (Mac or Linux, never a cluster scheduler) to run Moira on one dataset: preflight checks, the run itself, then the end-of-run report.
+_Avoid_: launcher, wrapper, submit script
+
+**Preflight check**:
+A check the run script makes before Snakemake starts, on what Moira's own config check cannot see (the workflow manager and conda, their environments, a leftover lock, the config files being there, an AI key); everything about the config and inputs is left to Moira's config check, through a dry run.
+_Avoid_: input check (that is the check of the raw VCF and sample metadata, a step of the run), sanity check
+
 **Tool family**:
 A group of tools sharing one conda environment (Python popgen, R popgen, command-line binaries).
 _Avoid_: env, dependency set
