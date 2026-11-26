@@ -8,8 +8,11 @@
 #   FAKE_SMK_RUN_SLEEP   the run lasts N seconds (to be interrupted)
 #   FAKE_SMK_LIST_FAIL   --list-conda-envs fails
 #   --fake-sleep N       stay alive N seconds (a Snakemake process still running)
+#   FAKE_SMK_ENV_RECORD  file where each call writes the conda activation it inherits
 set -u
 [[ -n "${FAKE_SMK_RECORD:-}" ]] && echo "$*" >> "$FAKE_SMK_RECORD"
+[[ -n "${FAKE_SMK_ENV_RECORD:-}" ]] && echo "CONDA_SHLVL=${CONDA_SHLVL-} CONDA_PREFIX=${CONDA_PREFIX-}" \
+    "CONDA_DEFAULT_ENV=${CONDA_DEFAULT_ENV-} CONDA_PREFIX_1=${CONDA_PREFIX_1-} PATH=$PATH" >> "$FAKE_SMK_ENV_RECORD"
 args=" $* "
 if [[ "${1:-}" == "--fake-sleep" ]]; then sleep "$2"; exit 0; fi
 if [[ "$args" == *" --version "* ]]; then echo "${FAKE_SMK_VERSION:-9.27.1}"; exit 0; fi

@@ -43,7 +43,9 @@ families' conda environments are built, a leftover lock, the AI key when
 stops on its error. Otherwise it runs Snakemake with the local profile on all
 logical cores and 90% of the RAM (`--cores`, `--mem-mb` to change), adding
 `config/local.yaml` when it exists; on macOS the machine is kept awake during the
-run. It never removes a lock by itself: `--unlock` removes a leftover one, never
+run. Snakemake runs with no conda environment active (base included), so that each
+job's environment comes first in the PATH and its tools are not shadowed by others
+earlier in the PATH (pyenv, VS Code's interpreter, /usr/local/bin). It never removes a lock by itself: `--unlock` removes a leftover one, never
 one of a run still going. `--create-envs` only builds the conda environments. The
 end-of-run report gives the duration, the outcome (with each failed job and its
 log), the dashboard, benchmark summary and validation report, the run's
@@ -64,6 +66,11 @@ Add `--dry-run` to check the config and see what would run. The config is
 validated (schema, analysis requirements, external binaries) before any job.
 Use `config/dataset.example.yaml` and `config/local.example.yaml` as starting
 points; `config/local.yaml` is untracked and holds machine-specific values.
+ADMIXTURE needs no binary: without `tools.admixture`, its runs use OpenADMIXTURE
+from bioconda (ADMIXTURE 1.3-compatible, native on Apple Silicon, also on
+linux-64), installed by Snakemake in its own conda environment
+(`workflow/envs/openadmixture.yaml`). Set `tools.admixture` only to run another
+binary, such as ADMIXTURE 1.3.
 API keys never go in a config (environment variables only).
 A statistically phased VCF made outside Moira (variants only, one file per
 chromosome is fine) can be given as `input.phased_vcf`: only the haplotype-based
@@ -204,12 +211,11 @@ once to install lostruct into `tests/.data/R` (untracked, reused afterwards).
 
 The ADMIXTURE tests use a stand-in binary (`tests/bin/fake_admixture`). To also
 run ADMIXTURE end to end with a real ADMIXTURE-compatible binary (ADMIXTURE 1.3,
-or OpenADMIXTURE.jl's `openadmixture` on Apple Silicon), name it in
-`MOIRA_ADMIXTURE`; with a Julia launcher, run `<binary> --help` once after each
-update first, so the parallel jobs do not each precompile the package:
+or `openadmixture`), name it in `MOIRA_ADMIXTURE`, for instance the one in the
+OpenADMIXTURE environment Snakemake created under `.snakemake/conda`:
 
 ```
-MOIRA_ADMIXTURE=/opt/homebrew/bin/openadmixture pytest tests/test_admixture_real.py
+MOIRA_ADMIXTURE=$(ls .snakemake/conda/*/bin/openadmixture | head -1) pytest tests/test_admixture_real.py
 ```
 
 The GONE2 tests use a stand-in binary (`tests/bin/fake_gone2`). To also run

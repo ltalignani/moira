@@ -1,5 +1,6 @@
 # Structure: PCA, local PCA and ADMIXTURE (more analyses follow in later tickets).
 from moira import admixture as moira_admixture
+from moira.analyses import CONDA_TOOLS
 from moira import localpca as moira_localpca
 from moira.plots import localpca as moira_localpca_plots
 from moira import pca as moira_pca
@@ -319,6 +320,11 @@ rule structure_localpca_figures:
 ADM_DIR = RESULTS / "structure" / "admixture"
 ADM_WORK = SCRATCH / "admixture"
 ADM_SCRIPT = Path(workflow.basedir) / "scripts" / "structure_admixture.py"
+# tools.admixture names a binary (ADMIXTURE 1.3, or any compatible launcher); without it,
+# OpenADMIXTURE from bioconda runs in its own environment.
+ADM_BINARY = (config.get("tools") or {}).get("admixture")
+ADM_ENV = "../envs/python-popgen.yaml" if ADM_BINARY else f"../envs/{CONDA_TOOLS['admixture']}.yaml"
+ADM_BINARY = ADM_BINARY or CONDA_TOOLS["admixture"]
 _adm = moira_admixture.ANALYSIS.settings(config)
 # Each run is retried (memory grows per attempt); a run that still fails on its last
 # attempt is recorded as failed instead of stopping the gather step. The retry count
@@ -405,7 +411,7 @@ rule structure_admixture_run:
     params:
         cfg=cfg_json("seed"),
         script=ADM_SCRIPT,
-        binary=(config.get("tools") or {}).get("admixture", ""),
+        binary=ADM_BINARY,
         bed=lambda wc: ADM_WORK / "subsets" / f"F{wc.subset}.bed",
         outdir=lambda wc: moira_admixture.run_dir(ADM_DIR / "runs", wc.subset, wc.k, wc.replicate),
         max_attempts=ADM_RETRIES + 1,
@@ -417,7 +423,7 @@ rule structure_admixture_run:
         RESULTS / "logs" / "structure_admixture_run" / "F{subset}_K{k}_r{replicate}.log",
     retries: ADM_RETRIES
     conda:
-        "../envs/python-popgen.yaml"
+        ADM_ENV
     threads: 4
     resources:
         mem_mb=attempt_mem(4000),

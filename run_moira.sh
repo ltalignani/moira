@@ -108,6 +108,15 @@ find_snakemake() {
 }
 
 SMK="$(find_snakemake)"
+
+# No conda environment active for Snakemake. With one active (base, usually), conda puts
+# each job's environment in its place in the PATH, behind whatever comes before it
+# (pyenv or VS Code's interpreter, /usr/local/bin...), whose python, plink2 or bcftools
+# then shadow the job's own versions. With none active, it puts the job's environment
+# first. The PATH is left as it is, so `conda` stays callable.
+unset CONDA_SHLVL CONDA_PREFIX CONDA_DEFAULT_ENV CONDA_PROMPT_MODIFIER
+for v in $(compgen -v CONDA_PREFIX_); do unset "$v"; done
+
 PY=""
 [[ -n "$SMK" && -x "$(dirname "$SMK")/python" ]] && PY="$(dirname "$SMK")/python"
 [[ -n "$PY" ]] || PY="$(command -v python3 || true)"
@@ -191,7 +200,9 @@ if [[ -z "$MEM_MB" ]]; then
     MEM_MB=$(( total_mb * MEM_MARGIN_PERCENT / 100 ))
 fi
 echo "  resources: $CORES cores, $MEM_MB MB"
-smk_res() { smk --cores "$CORES" --resources "mem_mb=$MEM_MB" "$@"; }
+# --cores (one value) between --resources and the arguments: --resources, like
+# --configfile before it, takes several values and would read a target as one more
+smk_res() { smk --resources "mem_mb=$MEM_MB" --cores "$CORES" "$@"; }
 
 if ENV_LIST="$(smk --list-conda-envs 2>&1)"; then
     # environment <tab> container (often empty) <tab> location

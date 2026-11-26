@@ -54,7 +54,7 @@ analyses: []        # e.g. [pca, localpca, fst, gone2]; optional module pong (wi
 #     n_corners: 3
 #     chromosomes: []       # default: all autosomes
 #     r_library: /path/to/R # lostruct goes in <r_library>/lostruct-<commit> (default r_library: <scratch>/R)
-#   admixture:      # needs tools.admixture (config/local.yaml); seeds derive from `seed`
+#   admixture:      # OpenADMIXTURE from bioconda unless tools.admixture is set; seeds derive from `seed`
 #     subsets: 10           # random SNP subsets
 #     subset_size: 100000
 #     replicates: 10        # runs per subset and K

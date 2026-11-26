@@ -76,6 +76,10 @@ ANALYSES: dict[str, dict] = {
 # started with and the text its output must contain (default: no argument, any answer).
 TOOL_CHECKS: dict[str, tuple[list[str], str]] = {"shapeit5": (["--help"], "[SHAPEIT5]")}
 
+# Tools that may be left out of `tools`: the workflow then calls this command from
+# its conda package, in the environment workflow/envs/<command>.yaml.
+CONDA_TOOLS: dict[str, str] = {"admixture": "openadmixture"}
+
 
 def dashboard_section(analysis: str) -> str | None:
     """The category whose dashboard section shows the analysis' entry."""

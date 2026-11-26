@@ -11,7 +11,7 @@ from pathlib import Path
 import yaml
 from jsonschema import Draft7Validator
 
-from .analyses import ANALYSES, TOOL_CHECKS
+from .analyses import ANALYSES, CONDA_TOOLS, TOOL_CHECKS
 
 SCHEMA_PATH = Path(__file__).resolve().parents[2] / "schemas" / "config.schema.yaml"
 SECRET_KEY = re.compile(r"(api[_-]?key|secret|token|password)", re.IGNORECASE)
@@ -102,7 +102,7 @@ def problems(cfg: dict) -> list[str]:
         if anyof and not set(anyof) & set(cfg["analyses"]):
             out.append(f"analysis '{name}' requires at least one of the analyses {', '.join(anyof)}")
         for tool in spec.get("tools", []):
-            if tool not in (cfg.get("tools") or {}):
+            if tool not in (cfg.get("tools") or {}) and tool not in CONDA_TOOLS:
                 out.append(f"analysis '{name}' requires tools.{tool} (path of the {tool} binary)")
     chroms = cfg["genome"]["chromosomes"]
     for inv in cfg.get("inversions", []):
@@ -133,10 +133,12 @@ def check_tools(cfg: dict) -> list[str]:
     """Check that every external binary needed by an enabled analysis exists
     and responds (started with no arguments, killed after check_timeout_s); a
     tool listed in TOOL_CHECKS is started with its arguments and its output must
-    contain its text (SHAPEIT5 exits 0 even on an unknown option)."""
+    contain its text (SHAPEIT5 exits 0 even on an unknown option). A CONDA_TOOLS
+    tool left out of `tools` comes from its conda environment, built later by
+    Snakemake, so it is not checked here."""
     tools = cfg.get("tools") or {}
     timeout = tools.get("check_timeout_s", 10)
-    needed = sorted({t for a in cfg["analyses"] for t in ANALYSES[a].get("tools", [])})
+    needed = sorted({t for a in cfg["analyses"] for t in ANALYSES[a].get("tools", [])} & set(tools))
     errors = []
     for tool in needed:
         path = Path(tools[tool])

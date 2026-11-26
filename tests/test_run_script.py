@@ -110,6 +110,21 @@ def test_an_older_bash_is_refused(case):
     assert res.returncode != 0 and "needs bash 4.4 or later" in res.stderr
 
 
+def test_snakemake_runs_with_no_conda_environment_active(case):
+    """With conda's base (or any environment) active, conda would put each job's environment
+    in its place in the PATH, behind earlier entries (pyenv, /usr/local/bin...) whose python,
+    plink2 or bcftools would then shadow the job's own; with none active it goes first."""
+    seen = case.tmp / "env.txt"
+    base = str(case.tmp / "conda")
+    res = case.run(FAKE_SMK_ENV_RECORD=str(seen), CONDA_SHLVL="2", CONDA_PREFIX=base + "/envs/x",
+                   CONDA_DEFAULT_ENV="x", CONDA_PREFIX_1=base, CONDA_PROMPT_MODIFIER="(x) ")
+    assert res.returncode == 0, res.stdout + res.stderr
+    lines = seen.read_text().splitlines()
+    assert lines and all(l.startswith("CONDA_SHLVL= CONDA_PREFIX= CONDA_DEFAULT_ENV= CONDA_PREFIX_1= ")
+                         for l in lines), lines
+    assert all(str(case.tmp / "conda" / "bin") in l.split("PATH=", 1)[1] for l in lines)  # conda stays callable
+
+
 def test_a_run_passes_the_profile_configs_target_resources_and_extra_arguments(case):
     res = case.run("--target", "validate", "--cores", "3", "--mem-mb", "1234", "--", "--forceall")
     assert res.returncode == 0, res.stdout + res.stderr
@@ -119,7 +134,9 @@ def test_a_run_passes_the_profile_configs_target_resources_and_extra_arguments(c
     assert f"--configfile {case.cfg}" in run
     assert (f" {LOCAL}" in run) == LOCAL.is_file()  # config/local.yaml added when present
     assert "--cores 3" in run and "--resources mem_mb=1234" in run
-    assert run.endswith(" validate --forceall")  # the target, then the extra arguments
+    # the target, then the extra arguments, right after --cores (one value): after
+    # --resources or --configfile (several values), Snakemake would read the target as one more
+    assert run.endswith(" --resources mem_mb=1234 --cores 3 validate --forceall")
 
 
 def test_cores_and_memory_are_detected_with_a_margin(case):
