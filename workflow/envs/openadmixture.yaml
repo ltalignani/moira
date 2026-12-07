@@ -2,11 +2,11 @@ name: moira-openadmixture
 # OpenADMIXTURE (ADMIXTURE 1.3-compatible, native on Apple Silicon) from bioconda, for
 # the ADMIXTURE runs when tools.admixture is not set. The package bundles its own Julia
 # and precompiled dependencies. Python, numpy, pyyaml and jsonschema serve Moira's run
-# wrapper (moira.admixture). 0.2.1 only changes the bootstrap (-B), which Moira does not use.
+# wrapper (moira.admixture). 0.2.1 changed only the bootstrap (-B), which Moira does not use.
 channels: [conda-forge, bioconda]
 dependencies:
   - python=3.14
   - numpy=2.5.4
   - pyyaml
   - jsonschema
-  - openadmixture=0.2.0
+  - openadmixture=0.2.1
